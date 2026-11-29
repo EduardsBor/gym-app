@@ -33,8 +33,8 @@ function sections() {
   return vm.runInNewContext('(' + m[1] + ')');
 }
 
-test('D-290: cache is moyzal-v170', () => {
-  assert.match(read('cache-ver.js'), /var SW_CACHE='moyzal-v170'/);
+test('D-290: cache is moyzal-v171-shelf-reader', () => {
+  assert.match(read('cache-ver.js'), /var SW_CACHE='moyzal-v171-shelf-reader'/);
 });
 
 test('D-290: profile.js sections — rename, notifications item, data danger block', () => {

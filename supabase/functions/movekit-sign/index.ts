@@ -108,6 +108,7 @@ const NAMES = new Set([
   "hip-circles",
   "hip-hinge-drill",
   "incline-machine-chest-press",
+  "incline-push-up",
   "incline-treadmill-walk",
   "indoor-cycling-spin",
   "inverted-row",

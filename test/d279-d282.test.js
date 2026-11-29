@@ -81,7 +81,7 @@ test('D-279: profile shows 1.0 (vNNN) from a single SW cache-version source', ()
   const feat = read('features.js');
   const html = read('index.html');
   const build = read('scripts/build-web.js');
-  assert.match(ver, /var SW_CACHE='moyzal-v170'/);
+  assert.match(ver, /var SW_CACHE='moyzal-v171-shelf-reader'/);
   assert.equal((ver.match(/moyzal-v\d+/g) || []).length, 1);
   assert.equal(app.includes("SW_CACHE='moyzal-"), false);
   assert.equal(sw.includes("const C='moyzal-"), false);
@@ -135,7 +135,9 @@ test('D-280: after a program is applied, its block file is cached asynchronously
     caches: undefined
   };
   const fns = blocks.match(/function blockFileUrl\([\s\S]*?\nfunction blockOnApplied\([\s\S]*?\n}/)[0];
-  vm.runInNewContext(fns + '\nthis.blockFileUrl=blockFileUrl;this.cacheBlockFile=cacheBlockFile;this.blockOnApplied=blockOnApplied;', g);
+  const pathFn = blocks.match(/^function blockFilePath[^\n]+$/m)[0];
+  g.R2_OF = {}; g.BLOCK_VARIANT_OF = {};
+  vm.runInNewContext(pathFn + '\n' + fns + '\nthis.blockFileUrl=blockFileUrl;this.cacheBlockFile=cacheBlockFile;this.blockOnApplied=blockOnApplied;', g);
   assert.equal(g.blockFileUrl('mass_nov_3_g_b36'), 'data/blocks/mass_nov_3_g_b36.json');
   assert.equal(g.blockFileUrl('../evil'), null);
   assert.equal(g.blockFileUrl('mass nov'), null);

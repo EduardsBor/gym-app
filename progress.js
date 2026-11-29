@@ -13,12 +13,12 @@ const PR_CLS={'assisted-pullup':'Au01','band-pulldown':'Ru00','bc':'Bu00','bd':'
  // a free weight (next available kg), hinge → s as in META. towel-leg-curl: knee flexion (hamstrings) → region lower, so a knee
  // limitation adds RIR +1 and asks 2 sessions; META risk letters unchanged (owner question 8). towel-iso-curl: logged in seconds
  // (5–10 s holds) → time class. superman: spinal erectors → core, s as in META.
- 'towel-row':'Wu00','backpack-row':'Du00s','towel-leg-curl':'Wl00','towel-iso-curl':'Tu00','superman':'Wc00s'};
+ 'pu-incline-home':'Wu00p','towel-row':'Wu00','backpack-row':'Du00s','towel-leg-curl':'Wl00','towel-iso-curl':'Tu00','superman':'Wc00s'};
 // Highest modifier step per bodyweight exercise (index in PR_MODS: 1 tempo, 2 pause). Without an entry: full ladder incl. the backpack.
 // towel-row: a backpack on a towel doorframe row adds nothing safe (body angle is the real progression); towel-leg-curl: no backpack
 // on the hips, and with a knee limitation no automatic step above the rep range at all; superman: a pause «at the bottom» and a load
 // on the lower back do not fit → tempo only.
-const PR_MOD_CAP={'towel-row':2,'towel-leg-curl':2,'superman':1};
+const PR_MOD_CAP={'pu-incline-home':2,'towel-row':2,'towel-leg-curl':2,'superman':1};
 const PR_MOD_CAP_LIM={'towel-leg-curl':{k:0}};
 function prModCap(id,fl){let cap=PR_MOD_CAP[id];const L=PR_MOD_CAP_LIM[id];if(L)(fl||[]).forEach(f=>{if(L[f]!=null)cap=Math.min(cap==null?3:cap,L[f])});return cap}
 // Default equipment profile (available_weights). The user can change it in «Моё оборудование».

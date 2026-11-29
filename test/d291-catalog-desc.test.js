@@ -24,8 +24,8 @@ function loadCatalog() {
   return ctx;
 }
 
-test('D-291: cache is moyzal-v170', () => {
-  assert.match(read('cache-ver.js'), /var SW_CACHE='moyzal-v170'/);
+test('D-291: cache is moyzal-v171-shelf-reader', () => {
+  assert.match(read('cache-ver.js'), /var SW_CACHE='moyzal-v171-shelf-reader'/);
 });
 
 test('D-291: LV sign-in and reset confirmation match the approved wording', () => {

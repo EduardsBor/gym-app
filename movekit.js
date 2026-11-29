@@ -199,7 +199,10 @@ function movekitPlace() {
   try { return (typeof S !== 'undefined' && S && S.prof && S.prof.place) || 'g'; } catch (e) { return 'g'; }
 }
 
+// Enable only after the verified clip and its poster are present in private storage.
+const MOVEKIT_INCLINE_CLIP_READY=false;
 function movekitFile(id, place) {
+  if (id === 'pu-incline-home') return MOVEKIT_INCLINE_CLIP_READY ? 'incline-push-up.mp4' : '';
   const pf = MOVEKIT_PLACE[id];
   const f = (pf && pf[place || movekitPlace()]) || MOVEKIT[id];
   return typeof f === 'string' && /^[a-z0-9.-]+\.mp4$/.test(f) ? f : '';

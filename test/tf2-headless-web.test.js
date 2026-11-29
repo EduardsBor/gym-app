@@ -92,6 +92,43 @@ async function emulatedViewport(profile, width, url) {
     throw e;
   }
 }
+// A script's .focus() does not switch the browser from pointer to keyboard modality.
+async function tabToFirstStarter(send) {
+  let id=100;
+  const request=(method,params)=>send(id++,method,params);
+  const evaluate = async expression => {
+    const { result, exceptionDetails } = await request('Runtime.evaluate', { expression, returnByValue: true });
+    if (exceptionDetails) throw new Error(result.description || 'Could not inspect keyboard focus');
+    return result.value;
+  };
+  const deadline = Date.now() + 5000;
+  let anchor;
+  do {
+    anchor = await evaluate(`(() => {
+      if (typeof window.__tf2ResumeAfterTab !== 'function') return null;
+      const reset = document.querySelector('#cf-reset');
+      reset.scrollIntoView({ block: 'center' });
+      const r = reset.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    if (!anchor) await delay(25);
+  } while (!anchor && Date.now() < deadline);
+  if (!anchor) throw new Error('Ready programs: did not reach the keyboard checkpoint');
+  // Click the reset control while filters are already clear; then Tab to the first program.
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await request('Input.dispatchMouseEvent', { type, ...anchor, button: 'left', clickCount: 1 });
+  if (!await evaluate("document.activeElement === document.querySelector('#cf-reset')"))
+    throw new Error('Ready programs: pointer click did not focus the reset control');
+  for (let i = 0; i < 24; i++) {
+    for (const type of ['rawKeyDown', 'keyUp'])
+      await request('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
+    if (await evaluate("document.activeElement === document.querySelector('[data-starter-goal]')")) {
+      await evaluate('window.__tf2ResumeAfterTab()');
+      return;
+    }
+  }
+  throw new Error('Ready programs: trusted Tab did not reach the first program');
+}
 async function inChrome(state, lang, ls, body, search, withProfile, width, drive) {
   const { port, result, close } = await serve(page(state, lang, ls, body, withProfile));
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'tf2-chrome-'));
@@ -101,7 +138,7 @@ async function inChrome(state, lang, ls, body, search, withProfile, width, drive
   let viewport;
   try {
     if (width) viewport = await emulatedViewport(prof, width, url);
-    if (drive) await drive(viewport.request);
+    if (drive) await Promise.race([drive(viewport.request), result]);
     return await result;
   } finally {
     if (viewport) viewport.socket.close();
@@ -597,7 +634,7 @@ test('Ready programs: questionnaire action, labeled filters and all named rows a
     assert.ok(r.starters.every(x=>x.startsWith('starter-')),where);
     assert.deepEqual(r.sections.map(x=>x[1]),[6,6],where);
     assert.equal(r.desc.length,12,where);
-    assert.equal(new Set(r.desc).size,11,where); // approved upper/lower description is shared
+    assert.equal(new Set(r.desc).size,12,where); // approved upper/lower description is shared
     assert.equal(r.meta.length,12,where);
     const [fit,mass,str,loss]={
       ru:['Общая форма','Масса','Сила','Похудение / рельеф'],
@@ -664,7 +701,10 @@ test('Ready programs: objective palette is shared by gym and home, independent o
           bg,box(b),contrast(bg,fg),contrast(bg,back),label.textContent,
           contrast(rgb(label)[1],back)];
       });
-      rows[0].focus();const f=getComputedStyle(rows[0]);R.focus=[document.activeElement===rows[0],f.outlineStyle,f.outlineWidth,contrast(f.outlineColor,rgb(rows[0])[0])];
+      await new Promise(resume=>{window.__tf2ResumeAfterTab=resume;});
+      delete window.__tf2ResumeAfterTab;
+      const first=qs('[data-starter-goal]'),f=getComputedStyle(first);
+      R.focus=[document.activeElement===first,first.matches(':focus-visible'),f.outlineStyle,f.outlineWidth,contrast(f.outlineColor,rgb(first)[0])];
       const filter=qs('#cf-goal');filter.value='str';filter.dispatchEvent(new Event('change'));
       const filtered=all('[data-c]');R.filtered=filtered.map(b=>[b.dataset.starterGoal,rgb(b)[0]]);
       filtered[0].click();R.preview=[view,PV.pr.a.goal,JSON.stringify([S.program,S.prof,S.block,S.workouts])===before];
@@ -672,7 +712,7 @@ test('Ready programs: objective palette is shared by gym and home, independent o
       const full=all('[data-c]');
       R.ordinary=[full.length,full.every(b=>!b.hasAttribute('data-starter-goal')&&rgb(b)[0]===panel),
         rgb(qs('#cf-all'))[0]===panel,rgb(qs('#toq'))[0]===panel,!qs('.catalog-starter-goal')];
-    `,'',true,width);
+    `,'',true,width,tabToFirstStarter);
     const where=theme+' '+width+'px';
     assert.deepEqual(r.errors,[],where);
     assert.equal(r.theme,theme,where);
@@ -693,8 +733,9 @@ test('Ready programs: objective palette is shared by gym and home, independent o
     }
     for(const group of ['cf-group-g','cf-group-b'])
       assert.deepEqual([...new Set(r.rows.filter(x=>x[1]===group).map(x=>x[0]))],['fit','mass','str','loss'],where);
-    assert.deepEqual(r.focus.slice(0,3),[true,'solid','2px'],where);
-    assert.ok(r.focus[3]>=3,where);
+    const focusContext=where+' keyboard focus '+JSON.stringify(r.focus);
+    assert.deepEqual(r.focus.slice(0,4),[true,true,'solid','2px'],focusContext);
+    assert.ok(r.focus[4]>=3,focusContext);
     assert.deepEqual(r.filtered,[['str',palette.str],['str',palette.str]],where);
     assert.deepEqual(r.preview,['preview','str',true],where);
     assert.deepEqual(r.ordinary,[124,true,true,true,true],where);
@@ -1553,4 +1594,24 @@ test('floating exercise notice keeps the visible rest clock clear when scrolling
     assert.deepEqual(r.final.slice(0,3),[true,true,0],where);
     assert.match(r.final[3],/^[123]$/,where);
   }
+});
+
+test('Compatibility phase: current web offers only old-reader plan IDs and preserves prior history', {skip}, async()=>{
+ const r=await inChrome(oldState('ru',[]),'ru',{},`
+  const q=s=>document.querySelector(s), click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+  go('catalog');
+  const id='fit_nov_2_b_nobar_b32', btn=q('[data-c="starter-'+id+'"]');
+  const old=JSON.stringify(S.workouts);
+  R.title=btn.textContent.trim();
+  R.flag=STARTER_SHELF_ASSIGN_REVISIONS;
+  R.allCompatible=catalogStarters().every(c=>!c.blockId.endsWith('_s2'));
+  btn.click();R.preview=[PV.gen.blockId,PV.gen.days.length,!!q('#starter-no-jump')];
+  click('#pstart');click('#start');click('[data-done]');click('#fin2');
+  R.finish=[S.block.id,S.block.next,JSON.stringify(S.workouts.slice(0,-1))===old,S.workouts.at(-1).items[0].sets.length];
+ `,'',true,320);
+ assert.deepEqual(r.errors,[]);
+ assert.equal(r.title,'Домашний старт на 2 раза в неделю');
+ assert.equal(r.flag,false);assert.equal(r.allCompatible,true);
+ assert.deepEqual(r.preview,['fit_nov_2_b_nobar_b32',32,true]);
+ assert.deepEqual(r.finish,['fit_nov_2_b_nobar_b32',1,true,1]);
 });

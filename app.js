@@ -182,10 +182,28 @@ const CATALOG_STARTERS=[
  ['fit_nov_3_b_nobar_b36','Старт дома','Развивай общую форму: после упражнений на всё тело будет ходьба или прыжки.','home'],
  ['mass_nov_3_b_nobar_b36','Набор мышц дома','Тренируй всё тело с собственным весом, рюкзаком и полотенцем.','homeSlide'],
  ['str_nov_3_b_nobar_b36','Сила своим весом','Развивай силу и контроль в приседаниях, отжиманиях и тягах.','home'],
- ['loss_nov_3_b_nobar_b36','Снижение веса: старт дома','Совмещай силовые упражнения на всё тело с кардио. В текущем плане есть прыжки.','home'],
- ['fit_nov_2_b_nobar_b32','Домашний старт на 2 дня','Два занятия на всё тело в неделю с ходьбой или прыжками в конце.','homeSlide'],
- ['mass_mid_4_b_nobar_b36','Набор мышц дома: следующий уровень','Чередуй два занятия на верх тела и два на ноги. Для тех, кто уже тренируется.','homeSlide',true]
+ ['loss_nov_3_b_nobar_b36','Снижение веса: старт дома','Совмещай силовые упражнения на всё тело с кардио. По умолчанию ходьба, прыжки можно включить.','home'],
+ ['fit_nov_2_b_nobar_b32','Домашний старт на 2 раза в неделю','Два занятия на всё тело в неделю с ходьбой или прыжками в конце.','homeSlide'],
+ ['mass_mid_4_b_nobar_b36','Набор мышц дома: следующий уровень','Четыре занятия в неделю: два на верх тела и два на ноги. Для тех, кто уже регулярно тренируется дома.','homeSlide',true]
 ];
+// Compatibility release first: ship readers/assets, without assigning new IDs to accounts.
+// Do not enable in source until every client allowed to share the account can read these IDs.
+const STARTER_SHELF_ASSIGN_REVISIONS=false;
+const STARTER_SHELF_LEGACY_DESCRIPTIONS={
+ loss_nov_3_b_nobar_b36:'Совмещай силовые упражнения на всё тело с кардио. В текущем плане есть прыжки.',
+ mass_mid_4_b_nobar_b36:'Два занятия на верх тела и два с акцентом на ноги. В дни с акцентом на ноги есть и упражнения на верх тела.'
+};
+const STARTER_SHELF_REVISIONS={"mass_nov_3_b_nobar_b36":["mass_nov_3_b_nobar_b36_s2","55–70 мин"],"mass_mid_4_b_nobar_b36":["mass_mid_4_b_nobar_b36_s2","60–80 мин"],"mass_nov_3_g_b36":["mass_nov_3_g_b36_s2","60–70 мин"],"mass_mid_4_g_b36":["mass_mid_4_g_b36_s2","55–80 мин"],"fit_nov_3_b_nobar_b36":["fit_nov_3_b_nobar_b36_s2","50–70 мин"],"str_nov_3_b_nobar_b36":["str_nov_3_b_nobar_b36_s2","50–75 мин"],"loss_nov_3_b_nobar_b36":["loss_nov_3_b_nobar_b36_s2","55–70 мин"],"fit_nov_2_b_nobar_b32":["fit_nov_2_b_nobar_b32_s2","55–70 мин"]};
+const STARTER_SHELF_BASE=Object.fromEntries(Object.entries(STARTER_SHELF_REVISIONS).map(([base,[id]])=>[id,base]));
+const FOUNDATION_EASY_PUSH={id:'pu-incline-home',name:'Отжимания от высокой опоры',group:'Грудь'};
+const STARTER_FOUNDATIONS=new Set(['fit_nov_3_b_nobar_b36_s2','str_nov_3_b_nobar_b36_s2','loss_nov_3_b_nobar_b36_s2','fit_nov_2_b_nobar_b32_s2']);
+function starterFoundation(id){return STARTER_FOUNDATIONS.has(id)}
+function starterBaseId(id){return Object.prototype.hasOwnProperty.call(STARTER_SHELF_BASE,id)?STARTER_SHELF_BASE[id]:id}
+const CATALOG_STARTER_HINTS={
+ str_nov_3_g_b36:'С 13-го занятия присед и жим со штангой. Подбери вес заново: не переноси его из Смита.',
+ mass_nov_3_b_nobar_b36:'Если отжимания от пола пока сложны, начни с обычных отжиманий, опираясь руками на устойчивую высокую опору.',
+ fit_nov_2_b_nobar_b32:'Два занятия в неделю, с днём отдыха между ними.'
+};
 const STARTER_HOME_KIT='Полотенце, рюкзак, прочная опора, устойчивая ступенька и устойчивый стул или скамья.';
 const STARTER_KIT={
  gym:'Тренажёры и свободные веса.',
@@ -194,37 +212,55 @@ const STARTER_KIT={
  homeSlide:STARTER_HOME_KIT+' Нужны также гладкий пол или слайдеры для сгибания ног.'
 };
 // Scope the selection to known Home shelf blocks, never to the user's normal equipment settings.
+// Explicit regression for the beginner home mass plan. Not a catalog exercise, automatic substitution or new media dependency.
+const STARTER_EASY_PUSH={id:'starter-incline-pushup',name:'Отжимания от высокой опоры',group:'Грудь'};
+const STARTER_EASY_PUSH_BLOCK='mass_nov_3_b_nobar_b36';
+function starterEasyPushScope(a){return !!(a&&a.place==='b'&&a.starterMode&&starterBaseId(a.starterBlockId)===STARTER_EASY_PUSH_BLOCK)}
+function starterSwapOptions(cur,a){
+ if(!starterEasyPushScope(a))return[];
+ if(cur===STARTER_EASY_PUSH.id)return[exBy('pu')];
+ return cur==='pu'||cur==='mk-diamond-push-ups'?[STARTER_EASY_PUSH]:[];
+}
+const STARTER_STRENGTH_PRESS_PATH='Недели 1–2: начни у стены или высокой неподвижной опоры. С 3-й недели можно постепенно понижать опору. Если на двух занятиях выполнены все подходы по верхней границе повторов и остаются ещё 2–3 повтора в запасе, попробуй следующий уровень. К отжиманиям от пола переходи по готовности через «Заменить»; если сложно, вернись на опору. Номер недели сам упражнение не меняет.';
+const STARTER_FOUNDATION_KIT='Рюкзак, стена или высокая неподвижная опора, устойчивая ступенька и полотенце.';
 function starterHomeMode(id,mode){
  if(mode!==1&&mode!==2)return 0;
- const row=CATALOG_STARTERS.find(x=>x[0]===id&&x[3].startsWith('home'));
+ const row=CATALOG_STARTERS.find(x=>x[0]===starterBaseId(id)&&x[3].startsWith('home'));
  return row&&(mode===1||(typeof starterLowImpactAvailable==='function'&&starterLowImpactAvailable(id)))?mode:0;
 }
 function starterHomeContext(id,mode,a){
  mode=starterHomeMode(id,mode);if(!mode)return a;
- return Object.assign({},a,{place:'b',places:'b',bar:'0',starterMode:mode,starterSlides:CATALOG_STARTERS.some(x=>x[0]===id&&x[3]==='homeSlide')});
+ return Object.assign({},a,{place:'b',places:'b',bar:'0',starterMode:mode,starterBlockId:id,...(starterFoundation(id)?{starterFoundation:true}:{}),starterSlides:CATALOG_STARTERS.some(x=>x[0]===starterBaseId(id)&&x[3]==='homeSlide')});
 }
 function starterSessionContext(A,a){
  a=a||S.prof;
  if(A)return starterHomeContext(A.blk,A.starterMode,a);
  const b=S.block;return b?starterHomeContext(b.id,b.starterMode,a):a;
 }
-function starterSwapModal(cur,a,cb){return swapModal(cur,a,cb,a&&a.starterMode?blockLimAvail(a):undefined)}
-function starterReplacementOk(A,id){const ctx=starterSessionContext(A);return !ctx||!ctx.starterMode||(blockLimAvail(ctx)(id)&&blockLimOk(id,ctx))}
+function starterSwapAvailable(cur,a){return !!(altCands(cur,a).length||starterSwapOptions(cur,a).length)}
+function starterSwapModal(cur,a,cb){return swapModal(cur,a,cb,a&&a.starterMode?blockLimAvail(a):undefined,starterSwapOptions(cur,a))}
+function starterReplacementOk(A,id){
+ const ctx=starterSessionContext(A);
+ if(id===STARTER_EASY_PUSH.id&&!starterEasyPushScope(ctx))return false;
+ return !ctx||!ctx.starterMode||(blockLimAvail(ctx)(id)&&blockLimOk(id,ctx));
+}
 function catalogStarters(){
  const index=new Map(catalogIndexList().map(b=>[b.id,b]));
  return CATALOG_STARTERS.flatMap(([blockId,name,desc,kit,deload])=>{
   const b=index.get(blockId);if(!b)return[];
+  const rev=STARTER_SHELF_ASSIGN_REVISIONS?STARTER_SHELF_REVISIONS[blockId]:null;
   const place=b.place==='b_nobar'?'b':'g';
-  return[{id:'starter-'+blockId,starter:true,blockId,name,desc,kit,deload,
-   a:{sex:'m',prio:[],lim:[],goal:b.goal,level:b.level,days:b.days,place,bar:place==='b'?'0':undefined,len:70,lenLabel:b.duration_label}}];
+  return[{id:'starter-'+blockId,starter:true,blockId:rev?rev[0]:blockId,name,desc:rev?desc:(STARTER_SHELF_LEGACY_DESCRIPTIONS[blockId]||desc),kit,deload,
+   a:{sex:'m',prio:[],lim:[],goal:b.goal,level:b.level,days:b.days,place,bar:place==='b'?'0':undefined,len:70,lenLabel:rev?rev[1]:b.duration_label}}];
  });
 }
 function filterCatalog(F,L=catalogCards()){F=F||{};return L.filter(c=>(!F.goal||c.a.goal===F.goal)&&(!F.level||c.a.level===F.level)&&(!F.days||Number(c.a.days)===Number(F.days))&&(!F.place||catalogCardPlace(c)===F.place))}
 function catalogFind(id){return String(id).startsWith('starter-')?catalogStarters().find(c=>c.id===id):catalogCards().find(c=>c.id===id)||CATALOG.find(c=>c.id===id)}
 function catalogStarterInfo(c,withGoal){
+ const base=starterBaseId(c.blockId), hint=Object.prototype.hasOwnProperty.call(CATALOG_STARTER_HINTS,base)?CATALOG_STARTER_HINTS[base]:'';
  const meta=catalogFmt(c.deload?'{days}× в неделю · обычно {dur} за занятие':'{days}× в неделю · около {dur} за занятие',{days:c.a.days,dur:catalogDur(c.a.lenLabel)});
  const goal=withGoal?`<strong class="catalog-starter-goal">${esc(catalogT(GOALS[c.a.goal]))}</strong> · `:'';
- return `<p class="catalog-starter-meta">${goal}${esc(meta)}${c.deload?' · '+esc(catalogT('разгрузочные занятия короче')):''}</p><p class="catalog-starter-kit">${esc(catalogT('Оборудование:'))} ${esc(catalogT(STARTER_KIT[c.kit]))}</p>`;
+ return `<p class="catalog-starter-meta">${goal}${esc(meta)}${c.deload?' · '+esc(catalogT('разгрузочные занятия короче')):''}</p><p class="catalog-starter-kit">${esc(catalogT('Оборудование:'))} ${esc(catalogT(starterFoundation(c.blockId)?STARTER_FOUNDATION_KIT+(c.kit==='homeSlide'?' Нужны также гладкий пол или слайдеры для сгибания ног.':''):STARTER_KIT[c.kit]))}</p>${hint?`<p class="catalog-starter-hint">${esc(catalogT(hint))}</p>`:''}`;
 }
 function catalogSummary(c){if(c.summary)return c.summary;const pl=catalogCardPlace(c),b=catalogIndexList().find(x=>!x.prio&&x.goal===c.a.goal&&x.level===c.a.level&&x.days===c.a.days&&(x.place==='b_nobar'?'b':x.place)===pl);return b?catalogBlockSummary(b):''}
 
@@ -257,7 +293,7 @@ function migrateLegacyPlans(){const drop='w_scpu';let ch=false;
  if(S.active){if(S.active.items)S.active.items=mapItems(S.active.items);if(S.active.warm&&S.active.warm.wu)mapBlock(S.active.warm.wu);if(S.active.cool&&S.active.cool.cd)mapBlock(S.active.cool.cd);
   if(S.active.warm&&Array.isArray(S.active.warm.c)&&S.active.warm.wu){const n=(S.active.warm.wu.cardio?1:0)+(S.active.warm.wu.mob?S.active.warm.wu.mob.length:0)+(S.active.warm.wu.ramp?S.active.warm.wu.ramp.length:0);if(S.active.warm.c.length!==n)S.active.warm.c=Array.from({length:n},(_,i)=>!!S.active.warm.c[i])}}
  return ch}
-const allEx=()=>EX.concat(S.custom||[]), exBy=id=>allEx().find(e=>e.id===id)||legacyEx(id)||{name:'?',group:''};
+const allEx=()=>EX.concat(S.custom||[]), exBy=id=>allEx().find(e=>e.id===id)||(id===STARTER_EASY_PUSH.id?STARTER_EASY_PUSH:id===FOUNDATION_EASY_PUSH.id?FOUNDATION_EASY_PUSH:legacyEx(id))||{name:'?',group:''};
 if(migrateLegacyPlans())save();
 // 13.11.2026: автозамена id переименовала поле замера «calf» (икра). Возвращаем замеры, сохранённые под ошибочным ключом.
 (function(){const bad='mk-standing-calf-raise-machine';let ch=false;(Array.isArray(S.body)?S.body:[]).forEach(b=>{if(b&&Object.prototype.hasOwnProperty.call(b,bad)){if(b.calf==null||b.calf==='')b.calf=b[bad];delete b[bad];ch=true}});if(ch)save()})();
@@ -480,12 +516,14 @@ function catalog(){$('#title').textContent='Готовые программы';c
  controls.forEach(el=>el.onchange=()=>{catF[el.dataset.cfilter]=el.value;refresh()});
  $('#cf-reset').onclick=()=>{catF={};controls.forEach(el=>{el.value=''});refresh()};
  bindRows();$('#toq').onclick=()=>openQuestionnaire('catalog')}
-function altCands(cur){const raw=(typeof ALT!=='undefined'&&ALT[cur])||[];const have=new Set(allEx().map(e=>e.id)),seen=new Set(),out=[];
+function altCands(cur,a){const raw=((typeof ALT!=='undefined'&&ALT[cur])||[]).slice();
+ if(a&&a.starterFoundation){if(cur==='pu')raw.unshift('pu-incline-home');if(cur==='pu-incline-home')raw.unshift('pu')}const have=new Set(allEx().map(e=>e.id)),seen=new Set(),out=[];
+ if(a&&a.starterFoundation)have.add(FOUNDATION_EASY_PUSH.id);
  for(const id of raw){if(id===cur||seen.has(id)||!have.has(id))continue;seen.add(id);out.push(exBy(id))}return out}
-function swapModal(cur,a,cb,allow){const m=$('#modal');m.classList.remove('hidden');a=a||S.prof||{place:'g',lim:[]};
+function swapModal(cur,a,cb,allow,extra=[]){const m=$('#modal');m.classList.remove('hidden');a=a||S.prof||{place:'g',lim:[]};
  const place=a.place||'g';
  // v158 (Eduards, decision D 23.11): the gravitron (clip of the machine) only in the gym — not even greyed out in the home list.
- const L=altCands(cur).filter(e=>!allow||allow(e.id)).filter(e=>e.id!=='walk-brisk'||(typeof walkBriskPlaceOk==='function'?walkBriskPlaceOk(place):(place==='d'||place==='b'))).filter(e=>e.id!=='assisted-pullup'||eqAvail(e.id,eqPlacesOf(a)));
+ const L=extra.concat(altCands(cur,a).filter(e=>!extra.some(x=>x.id===e.id))).filter(e=>!allow||allow(e.id)).filter(e=>e.id!=='walk-brisk'||(typeof walkBriskPlaceOk==='function'?walkBriskPlaceOk(place):(place==='d'||place==='b'))).filter(e=>e.id!=='assisted-pullup'||eqAvail(e.id,eqPlacesOf(a)));
  // tech-fix-2: exercises that conflict with the limitations (META + impact cardio) are not offered — shown greyed with the reason, no tap.
  const lc=e=>typeof blockLimConf==='function'?blockLimConf(e.id,a):[];const risky=L.filter(e=>lc(e).length);
  const good=L.filter(e=>!lc(e).length&&okEx(e.id,a)),other=L.filter(e=>!lc(e).length&&!okEx(e.id,a));
@@ -619,7 +657,7 @@ function workoutView(){const A=S.active;$('#title').textContent=historyLabel(A);
   // v160 (task 6): holds (plank, towel-iso-curl) — the second column is seconds, the first one optional extra weight; data unchanged.
   const sec=!c&&(!!it.sec||(typeof isSecEx==='function'&&isSecEx(it.exId)));
   const prev=p=>{const w=p.w!==''&&p.w!=null&&+p.w!==0?esc(p.w)+(sec?' <span>кг</span> · ':' × '):'';return`<span>прошлый раз:</span> ${w}${esc(p.r)}${sec?' <span>с</span>':w?'':' <span>повт.</span>'}`};
-  return`<div class="card"><div class="row exo" data-exo="m,${i}">${animShot(it.exId)}<h3 class="grow">${esc(exBy(it.exId).name)}</h3>${techBtn(it.exId)}${altCands(it.exId).length?`<button class="sm" data-ws="${i}">⇄</button>`:''}<button class="sm" data-rm="${i}">✕</button></div>
+  return`<div class="card"><div class="row exo" data-exo="m,${i}">${animShot(it.exId)}<h3 class="grow">${esc(exBy(it.exId).name)}</h3>${techBtn(it.exId)}${starterSwapAvailable(it.exId,starterSessionContext(A))?`<button class="sm" data-ws="${i}">⇄</button>`:''}<button class="sm" data-rm="${i}">✕</button></div>
  <div class="mut">Цель: ${esc(c?it.min+'–'+it.max+' мин':sec?(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+' с':(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+' повт., отдых '+fmtT(it.rest))}</div>
  <div class="set mut" style="font-size:12px"><span>#</span><span>${c?'Уровень/км':sec?'Доп. вес, кг':'Вес, кг'}</span><span>${c?'Минуты':sec?'Секунды':'Повторы'}</span><span></span></div>
  ${it.sets.map((s,k)=>`<div class="set ${s.done?'done':''} ${s.pf&&!s.done?'pf':''}"><span class="n">${k+1}</span><input type="number" inputmode="decimal" step="0.5" value="${esc(s.w)}" data-i="${i}" data-k="${k}" data-f="w"><input type="number" inputmode="numeric" value="${esc(s.r)}" data-i="${i}" data-k="${k}" data-f="r"${sec?' aria-label="Секунды"':''}><button class="${s.done?'ok':''}" data-done="${i},${k}">✓</button>${l&&l[k]?`<div class="prev">${prev(l[k])}</div>`:''}</div>`).join('')}

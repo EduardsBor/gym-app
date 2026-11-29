@@ -72,7 +72,7 @@ let R2_ON=false;
 let R2_ACTIVE=['mass_nov_4_g_b36','mass_nov_4_b_nobar_b36','mass_nov_5_g_b35','mass_nov_6_g_b36','fit_nov_6_g_b36'];
 function r2On(id){return!!id&&R2_READY.includes(id)&&!R2_BLOCKED.includes(id)&&(R2_ON||R2_ACTIVE.includes(id))}
 function blockR2For(id){return r2On(id)?id+'_r2':id}
-function blockFilePath(id){return R2_OF[id]?('data/blocks/r2/'+id+'.json'):BLOCK_VARIANT_OF[id]?('data/blocks/variants/'+id+'.json'):('data/blocks/'+id+'.json')}
+function blockFilePath(id){return R2_OF[id]?('data/blocks/r2/'+id+'.json'):(typeof starterBaseId==='function'&&starterBaseId(id)!==id)?('data/blocks/shelf/'+id+'.json'):BLOCK_VARIANT_OF[id]?('data/blocks/variants/'+id+'.json'):('data/blocks/'+id+'.json')}
 
 function fetchBlockFile(id){
   if(!/^[a-z0-9_]+$/.test(String(id||''))||typeof XMLHttpRequest==='undefined')return null;
@@ -336,7 +336,7 @@ const BLOCK_NEEDS_BAR=new Set(['chin','hanging-knee-raise','mk-hanging-knee-rais
 function blockHasClip(id){return typeof movekitFile!=='function'||!!movekitFile(id)}
 // review-nov-2 (v155): a limitation swap may pick an exercise Eduards allowed without a clip (plan.js NO_CLIP_OK: walk-brisk only at
 // home / bodyweight). Before, jump with a knee limitation found walk-brisk but dropped it for the missing clip → cardio removed.
-function blockClipOk(id,a){const place=(a&&a.place)||'g';return typeof clipOk==='function'?clipOk(id,place):blockHasClip(id)}
+function blockClipOk(id,a){if(id==='pu-incline-home'&&a&&a.starterFoundation)return !!(TECH[id]&&TECH_EN[id]&&TECH_LV[id]);const place=(a&&a.place)||'g';return typeof clipOk==='function'?clipOk(id,place):blockHasClip(id)}
 function blockIsCardio(it){return!!(it&&it.cardio)||(typeof isCardio==='function'&&isCardio(it.exId))}
 // tech-fix-2: one safe pick for one item (block builder, plan check of saved plans, open workout).
 // used = ids already in the workout. a.places (equipment profile) wins over a.place.
@@ -344,6 +344,7 @@ function blockLimAvail(a){
   const place=(a&&a.place)||'g',places=(a&&a.places)||place;
   const noBar=place==='b'&&!(a.bar===true||a.bar==='1'||a.bar===1);
   return x=>(typeof eqAvail!=='function'||eqAvail(x,places))&&!(noBar&&BLOCK_NEEDS_BAR.has(x))&&
+    ((x!=='pu-incline-home'||(a&&a.starterFoundation))&&(!(a&&a.starterFoundation)||(x!=='towel-row'&&(!(a.lim||[]).includes('p')||x!=='pu'))))&&
     (!(a&&a.starterMode)||((a.starterSlides||x!=='towel-leg-curl')&&(a.starterMode!==2||!starterLowImpactIsJump(x))));
 }
 function blockLimConf(id,a){const lim=Array.isArray(a&&a.lim)?a.lim:[];if(!id||!lim.length)return[];const r=blockRisk(id);return lim.filter(l=>r.includes(l))}
@@ -437,7 +438,7 @@ function blockNoBarSavedDay(day){
 // not a limitation flag or a new field in saved profiles. Apply it only after the usual limitation filtering.
 const STARTER_NO_JUMP=new Set(['fit_nov_3_b_nobar_b36','loss_nov_3_b_nobar_b36','fit_nov_2_b_nobar_b32']);
 const STARTER_JUMP_IDS=new Set(['jump','jump-rope','box-jump','jump-squat','broad-jump']);
-function starterLowImpactAvailable(id){return STARTER_NO_JUMP.has(id)}
+function starterLowImpactAvailable(id){return STARTER_NO_JUMP.has(typeof starterBaseId==='function'?starterBaseId(id):id)}
 function starterLowImpactIsJump(id){return STARTER_JUMP_IDS.has(id)}
 function starterLowImpact(gen,a){
   if(!gen||!starterLowImpactAvailable(gen.blockId))return gen;
@@ -573,7 +574,7 @@ function ymdPlus(iso,days){
 }
 
 
-function blockFileUrl(id){return id&&/^[a-z0-9_]+$/.test(id)?((typeof R2_OF!=='undefined'&&R2_OF[id])?'data/blocks/r2/'+id+'.json':(typeof BLOCK_VARIANT_OF!=='undefined'&&BLOCK_VARIANT_OF[id])?'data/blocks/variants/'+id+'.json':'data/blocks/'+id+'.json'):null}
+function blockFileUrl(id){return id&&/^[a-z0-9_]+$/.test(id)?blockFilePath(id):null}
 function cacheBlockFile(id){
   const url=blockFileUrl(id);
   if(!url)return;

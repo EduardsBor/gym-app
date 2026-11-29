@@ -1,1 +1,1 @@
-var SW_CACHE='moyzal-v170';
+var SW_CACHE='moyzal-v171-shelf-reader';
