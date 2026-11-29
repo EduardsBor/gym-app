@@ -5,12 +5,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { expectedCacheName, expectedCacheDeclaration } = require('./fixtures/current-release-cache.js');
+const { previousCacheName, expectedCacheName, expectedCacheDeclaration } = require('./fixtures/current-release-cache.js');
 
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
 test('release worker precaches fresh files before removing the previous app cache', async () => {
-  const previous = 'moyzal-v172-movekit-incline';
+  const previous = previousCacheName;
   const videoCache = 'moyzal-movekit-v1';
   const existing = new Set([previous, videoCache]);
   const handlers = {};
@@ -49,7 +49,7 @@ test('release worker precaches fresh files before removing the previous app cach
   await dispatch('install');
   assert.deepEqual(existing, new Set([previous, videoCache, expectedCacheName]));
   assert.equal(new Set(precached.map(request=>request.url)).size, precached.length);
-  for (const file of ['index.html', 'movekit.js', 'data/blocks/shelf/fit_nov_2_b_nobar_b32_s2.json']) {
+  for (const file of ['index.html', 'cache-ver.js', 'app.js', 'exscreen.js', 'features.js', 'autow.js', 'i18n/dict3.js', 'sync.js', 'style.css', 'movekit.js', 'data/blocks/shelf/fit_nov_2_b_nobar_b32_s2.json']) {
     assert.ok(precached.some(request => request.url === file && request.cache === 'reload'), file);
   }
   await dispatch('activate');

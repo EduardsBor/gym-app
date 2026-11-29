@@ -211,3 +211,10 @@ body.exv #timer{display:none!important}
 body.tmr{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
 /* N3 (v154): scrolling an element into view (focus, Playwright, scrollIntoView) keeps it above the fixed bottom nav / timer bar */
 html{scroll-padding-bottom:calc(72px + env(safe-area-inset-bottom))}html:has(body.tmr){scroll-padding-bottom:calc(132px + env(safe-area-inset-bottom))}
+
+/* Workout idle warning stays visible while scrolling without covering exercise controls. */
+#top:has(.workout-idle:not([hidden])){flex-wrap:wrap}
+.workout-idle{flex:0 0 100%;display:flex;align-items:center;gap:8px;padding:6px 8px;background:var(--card2);border:1px solid var(--line);border-radius:var(--radius);font-size:13px;line-height:1.25}
+.workout-idle[hidden]{display:none}
+.workout-idle span{flex:1}
+.workout-idle button{flex:0 1 auto;max-width:55%;white-space:normal;min-height:44px}

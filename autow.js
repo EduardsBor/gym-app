@@ -23,8 +23,8 @@ function awAppId(t){return(typeof LEGACY_TO!=='undefined'&&LEGACY_TO[t])||t}
 function awPg(){return S.pg||(S.pg={})}
 function awLevel(){const l=S.prof&&S.prof.level;return PR_RIR[l]?l:'mid'}
 function awCls(id){return isCardio(id)?null:prCls(id)}
-function awLast(exId,skip){for(let i=S.workouts.length-1;i>=0;i--){const w=S.workouts[i];if(w.id===skip)continue;const it=w.items.find(x=>x.exId===exId);if(it&&it.sets.some(s=>s.done))return{w,it}}return null}
-function awHang(){let m=0;S.workouts.forEach(w=>w.items.forEach(it=>{if(it.exId==='dead-hang')it.sets.forEach(s=>{if(s.done&&+s.r>m)m=+s.r})}));return m}
+function awLast(exId,skip){for(let i=S.workouts.length-1;i>=0;i--){const w=S.workouts[i];if(w.id===skip||w.autoIncomplete)continue;const it=w.items.find(x=>x.exId===exId);if(it&&it.sets.some(s=>s.done))return{w,it}}return null}
+function awHang(){let m=0;S.workouts.filter(w=>!w.autoIncomplete).forEach(w=>w.items.forEach(it=>{if(it.exId==='dead-hang')it.sets.forEach(s=>{if(s.done&&+s.r>m)m=+s.r})}));return m}
 function awWork(sets){const L=sets.map(s=>+s.w).filter(x=>x>0);return L.length?Math.min(...L):null}
 const awFmt=x=>String(Math.round(x*100)/100);
 
@@ -37,7 +37,8 @@ const awFmt=x=>String(Math.round(x*100)/100);
 function awDeload(noSchedule){const now=Date.now();
  if(noSchedule&&S.dl&&S.dl.type!=='early'&&now-S.dl.start<7*AW_DAY){S.dlEnded={type:S.dl.type,start:S.dl.start,at:now,why:'block'};S.dl=null}
  if(S.dl&&now-S.dl.start<7*AW_DAY)return S.dl.type;
- if(noSchedule||!S.workouts.length)return null;const lv=awLevel(),first=S.workouts[0].start;
+ const firstFinished=S.workouts.find(w=>!w.autoIncomplete);
+ if(noSchedule||!firstFinished)return null;const lv=awLevel(),first=firstFinished.start;
  if(lv==='nov'&&now-first<84*AW_DAY)return null;
  const base=Math.max(S.dlLast||0,S.pgSince||now,lv==='nov'?first+84*AW_DAY-35*AW_DAY:0);
  if(now-base>=35*AW_DAY){S.dl={type:'scheduled',start:now};S.dlLast=now;return'scheduled'}return null}
@@ -50,7 +51,7 @@ function awEarly(){if(awLevel()==='nov')return true;const now=Date.now(),P=awPg(
 
 // Suggestion for one active item, from S.pg (or the last history) + context of this day
 // tech-fix-1 GC-01: days since the last finished workout of any kind (real break of the user), not of this exercise.
-function awUserGap(skip){let t=0;for(const w of S.workouts){if(w.id===skip||!w.items||!w.items.some(it=>(it.sets||[]).some(s=>s.done)))continue;if(w.start>t)t=w.start}
+function awUserGap(skip){let t=0;for(const w of S.workouts){if(w.id===skip||w.autoIncomplete||!w.items||!w.items.some(it=>(it.sets||[]).some(s=>s.done)))continue;if(w.start>t)t=w.start}
  return t?Math.floor((Date.now()-t)/AW_DAY):null}
 // tech-fix-1 UI RIR: role of the exercise ('c' main / 'a' accessory) and the day context of the program block.
 function awDayCtx(dayIdx){const i=dayIdx!=null?dayIdx:S.active&&S.active.dayIdx;return i!=null&&typeof blockDayCtx==='function'?blockDayCtx(i):null}

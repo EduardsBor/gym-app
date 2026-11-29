@@ -3,13 +3,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const path = require('node:path');
 const http = require('node:http');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const { findChrome } = require('./fixtures/chrome-path.js');
-const { expectedCacheName } = require('./fixtures/current-release-cache.js');
+const { previousCacheName, expectedCacheName, expectedVersionLabel } = require('./fixtures/current-release-cache.js');
 
 const root = path.join(__dirname, '..');
 const blockId = 'mass_nov_4_g_b36_r2';
@@ -27,7 +28,7 @@ async function until(fn, what) {
 }
 
 test('current app keeps a non-featured plan available through a worker cache update and advances the next workout offline', { skip: !chrome, timeout: 65000 }, async t => {
-  const before = 'moyzal-v172-qabefore';
+  const before = previousCacheName;
   const unrelated = 'other-app-fixture';
   let marker = before;
   const server = http.createServer((req, res) => {
@@ -108,7 +109,9 @@ test('current app keeps a non-featured plan available through a worker cache upd
   await until(() => evaluate('!!navigator.serviceWorker.controller'), 'initial worker control');
   const seeded = await evaluate(`(() => {
     const b=getBlock('${blockId}'); if(!b)return false;
-    S.obDone=1; S.workouts=[]; S.active=null;
+    S.obDone=1; S.goal='mass'; S.lang='ru'; S.workouts=[]; S.active=null;
+    // Synthetic offline-session marker only; no credentials or external authentication.
+    localStorage.setItem('gc_auth','cache-upgrade-qa');
     const plan=planFromBlock(b,{});
     S.program=plan.days; blockOnApplied(plan); S.block.next=3; save(); return true;
   })()`);
@@ -132,18 +135,30 @@ test('current app keeps a non-featured plan available through a worker cache upd
   })()`);
   await until(() => evaluate(`caches.keys().then(keys=>!keys.includes('${before}'))`), 'worker activation completed');
   assert.equal(await evaluate(`caches.open('${expectedCacheName}').then(c=>c.match('${file}')).then(Boolean)`), true, 'saved block moved into the new release cache');
+  const cachedHashes = await evaluate(`(async()=>{
+    const c=await caches.open('${expectedCacheName}');
+    const sha=async name=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await (await c.match(name)).arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+    return Promise.all(['cache-ver.js','app.js'].map(sha));
+  })()`);
+  assert.deepEqual(cachedHashes,['cache-ver.js','app.js'].map(name => createHash('sha256').update(fs.readFileSync(path.join(root,name))).digest('hex')), 'v174 code and marker are precached byte-for-byte');
   await call('Network.enable');
   await call('Network.emulateNetworkConditions', {offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   await navigate(base, 'typeof startW==="function" && !!S && !!document.getElementById("app").firstElementChild && !document.querySelector(".gcboot")');
   assert.equal(await evaluate('typeof SW_CACHE==="string" && SW_CACHE'), expectedCacheName);
+  assert.equal(await evaluate(`(() => {
+    document.querySelector('nav [data-v="more"]').click();
+    const version=[...document.querySelectorAll('#app p.mut')].find(el=>el.textContent.includes('1.0 ('));
+    return version?.textContent.includes(${JSON.stringify(expectedVersionLabel)}) ?? false;
+  })()`), true, 'Profile displays the v174 web version offline');
   assert.equal(await evaluate(`BLOCKS['${blockId}']?.id`), blockId, 'the app hydrated its saved block before rendering');
   const outcome = await evaluate(`(() => {
     const id=S.block.id; const due=S.block.next;
-    startW(due); S.active.items[0].sets[0].done=true; S.active.items[0].sets[0].r=8;
+    startW(due); const idleReady=Number.isFinite(JSON.parse(localStorage.getItem('gym')).active?.idle?.at);
+    S.active.items[0].sets[0].done=true; S.active.items[0].sets[0].r=8;
     document.querySelector('#fin2').onclick();
-    return {id,due,next:S.block.next, count:S.workouts.length, savedDay:S.workouts.at(-1).dayIdx,reps:S.workouts.at(-1).items[0].sets[0].r};
+    return {id,due,idleReady,next:S.block.next, count:S.workouts.length, savedDay:S.workouts.at(-1).dayIdx,reps:S.workouts.at(-1).items[0].sets[0].r};
   })()`);
-  assert.deepEqual(outcome, {id:blockId,due:3,next:4,count:1,savedDay:3,reps:8});
+  assert.deepEqual(outcome, {id:blockId,due:3,idleReady:true,next:4,count:1,savedDay:3,reps:8});
   await navigate(base, 'typeof startW==="function" && !!S && !!document.getElementById("app").firstElementChild && !document.querySelector(".gcboot")');
   assert.deepEqual(await evaluate('[S.block.next,S.workouts.length,S.workouts[0].dayIdx]'), [4,1,3]);
   const contents = await evaluate(`(async()=>{
