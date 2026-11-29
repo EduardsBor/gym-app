@@ -1812,3 +1812,72 @@ test('Idle workout: overdue empty program session closes on the periodic check',
  assert.equal(r.warning,true);
  assert.deepEqual(r.final,[false,false,true,true]);
 });
+
+for(const sameAt of [false,true])test('Idle workout: stale Continue cannot overwrite the second tab (same timestamp: '+sameAt+')', {skip}, async()=>{
+  const r=await inChrome(oldState('en',[]),'en',{beforeScripts:idleClock},idleDriver+`
+   if(new URLSearchParams(location.search).has('idle-peer'))await new Promise(()=>{});
+   await ready('#start');click('#start');
+   at(now+min);click('[data-done="0,0"]');
+   const first=stored().active.idle.at,id=stored().active.id;
+   window.__idleOpenPeer=true;
+   for(let i=0;i<200;i++){
+    try{if(window.__idlePeer?.document.querySelector('[data-done="0,1"]'))break}catch(_){}
+    await wait(20);
+   }
+   const peer=window.__idlePeer,peerClick=s=>peer.document.querySelector(s).click();
+   at(first+55*min);foreground();
+   const warning=q('#workout-continue');R.warning=!!warning&&!warning.closest('.workout-idle').hidden;
+   let storageSignals=0;addEventListener('storage',e=>{if(e.key==='gym')storageSignals++});
+   peer.sessionStorage.setItem('idle-test-at',String(${sameAt}?first:first+55*min));
+   peerClick('[data-done="0,1"]');
+   const fresh=localStorage.getItem('gym');
+   const decoded=JSON.parse(fresh);
+   R.peer=[peer!==window,decoded.active.id===id,decoded.active.items[0].sets.filter(s=>s.done).length,decoded.active.idle.at===first,storageSignals];
+   // Both clicks in one browser task: the storage event cannot run in the first tab between them.
+   warning.click();
+   const after=stored();
+   R.stale=[localStorage.getItem('gym')===fresh,after.active.items[0].sets.filter(s=>s.done).length,!visible(),storageSignals];
+   at(first+60*min);foreground();
+   R.expiry=[localStorage.getItem('gym')===fresh,!!stored().active,stored().workouts.length,storageSignals];
+   peer.close();
+  `,'',true,390,async send=>{
+    for(let i=0;i<100;i++){
+     const p=await send(300+i,'Runtime.evaluate',{expression:'!!window.__idleOpenPeer',returnByValue:true});
+     if(p.result.value){
+      await send(500,'Runtime.evaluate',{expression:"window.__idlePeer=window.open(location.pathname+'?idle-peer=1','_blank'); !!window.__idlePeer",userGesture:true,returnByValue:true});
+      return;
+     }
+     await delay(30);
+    }
+    throw Error('idle first tab never requested the second tab');
+  });
+  assert.deepEqual(r.errors,[],String(sameAt));
+  assert.equal(r.warning,true,String(sameAt));
+  assert.deepEqual(r.peer,[true,true,2,sameAt,0],String(sameAt));
+  assert.deepEqual(r.stale,[true,2,true,0],String(sameAt));
+  assert.deepEqual(r.expiry,[true,true,1,0],String(sameAt));
+});
+
+test('Idle workout: current Continue works on a normalized boot copy and retries after a write failure', {skip}, async()=>{
+ const st=oldState('en',[]), now=Date.now(), at=now-55*60000;
+ st.active={id:'normalized-idle-boot',start:at-60000,dayIdx:0,dayName:st.program[0].name,notes:'',
+  idle:{at,effortAt:at},items:[{exId:'smith-bench',ns:2,min:3,max:6,rest:120,awx:1,sets:[{w:80,r:5,done:true},{w:80,r:5,done:false}]}]};
+ const beforeScripts=idleClock+"sessionStorage.setItem('idle-test-at','"+now+"');Object.defineProperty(window,'indexedDB',{configurable:true,value:undefined});window.idleBootHadVersion=Object.hasOwn(JSON.parse(localStorage.getItem('gym')),'v');";
+ const r=await inChrome(st,'en',{beforeScripts},idleDriver+`
+   await ready('#workout-continue');
+   const old=localStorage.getItem('gym');
+   // A current in-memory workout can hold samples not yet included in a saved copy.
+   S.active.hrSamples=[];
+   R.normalized=[!window.idleBootHadVersion,S.v===2,JSON.stringify(S)!==old,visible()];
+   const set=Storage.prototype.setItem;
+   Storage.prototype.setItem=function(k,v){if(k==='gym')throw Error('fixture storage full');return set.call(this,k,v)};
+   click('#workout-continue');Storage.prototype.setItem=set;
+   R.failed=[localStorage.getItem('gym')===old,S.active.idle.at===${at},visible()];
+   click('#workout-continue');
+   const a=stored().active;R.continued=[a.id,a.idle.at===Date.now(),a.idle.effortAt===${at},a.items[0].sets.filter(s=>s.done).length,!visible()];
+ `,'',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.deepEqual(r.normalized,[true,true,true,true]);
+ assert.deepEqual(r.failed,[true,true,true]);
+ assert.deepEqual(r.continued,['normalized-idle-boot',true,true,1,true]);
+});

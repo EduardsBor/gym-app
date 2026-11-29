@@ -635,5 +635,6 @@ const DICT3=[
  ["Время не определено", "Duration unavailable", "Ilgums nav zināms"],
  ["Не удалось закрыть тренировку. Открой приложение заново.", "Could not close the workout. Reopen the app.", "Neizdevās aizvērt treniņu. Atver lietotni vēlreiz."],
  ["Упражнений выполнено", "Exercises completed", "Izpildītie vingrinājumi"],
- ["Подходы в незавершённых упражнениях", "Sets in unfinished exercises", "Piegājieni nepabeigtos vingrinājumos"]
+ ["Подходы в незавершённых упражнениях", "Sets in unfinished exercises", "Piegājieni nepabeigtos vingrinājumos"],
+["Открыта устаревшая копия тренировки. Обнови страницу, чтобы продолжить.", "This workout has changed. Reload the page to continue.", "Treniņš ir mainījies. Atjaunini lapu, lai turpinātu."]
 ];

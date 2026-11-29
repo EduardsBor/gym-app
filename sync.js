@@ -59,7 +59,7 @@
   }
   function persistLocal(){
     if(typeof S_RO!=='undefined'&&S_RO) return;
-    try{localStorage.setItem('gym',JSON.stringify(S))}catch(e){}
+    try{if(typeof writeGymLocal==='function')writeGymLocal(S);else localStorage.setItem('gym',JSON.stringify(S))}catch(e){}
     if(typeof saveHistory==='function') try{saveHistory()}catch(e){}
   }
   // Отпечаток программы: по его изменению ставим отдельную метку времени progAt,

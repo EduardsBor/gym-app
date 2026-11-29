@@ -260,14 +260,16 @@ function catalogSummary(c){if(c.summary)return c.summary;const pl=catalogCardPla
 
 // Повреждённая запись не должна ломать запуск: сохраняем её в ключ gym_broken и стартуем с пустого состояния.
 // S_RO — копию сохранить не удалось; тогда ничего не пишем, чтобы не затереть единственный экземпляр данных.
-let S=null,S_BROKEN=false,S_RO=false;
-try{S=JSON.parse(localStorage.getItem('gym')||'null')}catch(e){S_BROKEN=true;try{localStorage.setItem('gym_broken',localStorage.getItem('gym'))}catch(_){S_RO=true}}
+let S=null,S_BROKEN=false,S_RO=false,gymLocalCopy=null;
+try{const raw=localStorage.getItem('gym');S=JSON.parse(raw||'null');gymLocalCopy=raw}catch(e){S_BROKEN=true;try{localStorage.setItem('gym_broken',localStorage.getItem('gym'))}catch(_){S_RO=true}}
 if(!S||typeof S!=='object'||Array.isArray(S))S={custom:[],workouts:[],next:0};
 if(S.goal&&!S.prof){S.prof={goal:S.goal,sex:'m',level:'mid',days:S.days||3,len:60,place:'g',prio:[],lim:[]};S.progName='Моя программа: '+GOALS[S.goal]}S.custom=S.custom||[];S.body=S.body||[];S.workouts=S.workouts||[];S.templates=S.templates||[];S.deletedTemplates=S.deletedTemplates||[];S.eqProfiles=S.eqProfiles||[];S.deletedEqProfiles=S.deletedEqProfiles||[];S.v=2;
+// Remember the exact bytes read at boot or written by this tab, not its normalized in-memory state.
+function writeGymLocal(state){const raw=JSON.stringify(state);localStorage.setItem('gym',raw);gymLocalCopy=raw}
 let saveWarnAt=0;
 function save(){if(S_RO)return;
  if(window.mzBeforeSave)window.mzBeforeSave();
- try{localStorage.setItem('gym',JSON.stringify(S))}
+ try{writeGymLocal(S)}
  catch(e){if(Date.now()-saveWarnAt>30000){saveWarnAt=Date.now();toast('⚠ Не удалось сохранить: память браузера заполнена. Сделай экспорт в «Профиле».')}return}
  if(typeof saveHistory==='function')try{saveHistory()}catch(e){}
  if(typeof requestPersist==='function')try{requestPersist()}catch(e){}
@@ -325,10 +327,19 @@ function workoutIdlePaint(show){
   const top=$('#top');if(!top)return;
   const banner=document.createElement('div');banner.className='workout-idle';
   banner.innerHTML='<span role="status">Если ничего не делать, тренировка закроется в течение 5 минут.</span><button class="sm" id="workout-continue">Продолжить тренировку</button>';
-  banner.querySelector('button').onclick=()=>{if(S.active){workoutIdleTouch(S.active);save()}};
+  banner.querySelector('button').onclick=workoutIdleContinue;
   top.append(banner);workoutIdleBanner=banner;
  }
  if(workoutIdleBanner&&workoutIdleBanner.hidden===show)workoutIdleBanner.hidden=!show;
+}
+function workoutIdleContinue(){
+ const A=S.active;
+ if(!workoutIdleReady||S_RO||!A||workoutIdleDue(A)||!workoutIdleMatchesStored(A)){
+  workoutIdlePaint(false);toast('Открыта устаревшая копия тренировки. Обнови страницу, чтобы продолжить.');return;
+ }
+ const old=A.idle;
+ workoutIdleTouch(A);
+ if(!save()){A.idle=old;workoutIdleCheck()}
 }
 function workoutIdleTouch(A,effort=false){
  if(!A||A!==S.active)return;
@@ -343,7 +354,8 @@ function workoutIdleBox(box){
 }
 function workoutIdleMatchesStored(A){
  // Another tab may have extended, finished or switched the session. Never auto-close over a newer local copy.
- try{const local=JSON.parse(localStorage.getItem('gym')||'null');
+ try{const raw=localStorage.getItem('gym');if(raw!==gymLocalCopy)return false;
+  const local=JSON.parse(raw||'null');
   return !!(local&&local.ownerUid===S.ownerUid&&local.active?.id===A.id&&local.active.idle?.at===A.idle?.at);
  }catch(e){return false}
 }
@@ -1022,7 +1034,7 @@ function histWrite(list,owner){if(S_RO||typeof indexedDB==='undefined')return Pr
  return idb.histSwap(histWriteFn(list,own,S.deletedWorkouts,res)).then(()=>{try{localStorage.setItem(HIST_IDB_KEY,'1')}catch(e){}
   if(res.quarantine)histQCache=res.quarantine;
   // the device owner's own records came back from the quarantine → show them now and keep the device copy in step
-  if(res.restored&&own===histOwnerNow()){S.workouts=mergeHist(res.list,histList(),S.deletedWorkouts);try{if(!S_RO)localStorage.setItem('gym',JSON.stringify(S))}catch(e){}}
+  if(res.restored&&own===histOwnerNow()){S.workouts=mergeHist(res.list,histList(),S.deletedWorkouts);try{if(!S_RO)writeGymLocal(S)}catch(e){}}
   return true})}
 function saveHistory(){if(S_RO||typeof indexedDB==='undefined')return;
  const gen=idb.gen();
@@ -1040,7 +1052,7 @@ function histQuarantineRestore(key){
  if((key==='legacy'||key==='guest')&&typeof confirm==='function'&&!confirm('Вернуть в историю '+(b.workouts||[]).length+' тренировок, которые нашлись на этом устройстве без подтверждённого владельца? Делай это, только если это твои тренировки.'))return false;
  S.workouts=mergeHist(b.workouts,histList(),S.deletedWorkouts);
  histQCache=histQCache.filter(x=>x!==b);
- try{localStorage.setItem('gym',JSON.stringify(S))}catch(e){}
+ try{writeGymLocal(S)}catch(e){}
  if(!S_RO&&typeof indexedDB!=='undefined')idb.histSwap((l0,o0,q0)=>({list:histList(),owner:histOwnerNow(),quarantine:(Array.isArray(q0)?q0:[]).filter(x=>x&&x.owner!==key)})).catch(()=>{});
  return true}
 // Union of IDB + localStorage(+in-memory) history by workout id; tombstones in S.deletedWorkouts (same list sync uses) win;
@@ -1080,7 +1092,7 @@ async function migrateHistory(){
   if(idb.gen()!==gen)return{ok:false,fallback:'cleared'};
   S.workouts=merged;histQCache=Q;
   try{localStorage.setItem(HIST_IDB_KEY,'1')}catch(e){}
-  try{if(!S_RO)localStorage.setItem('gym',JSON.stringify(S))}catch(e){}
+  try{if(!S_RO)writeGymLocal(S)}catch(e){}
   // all-or-nothing: workouts + owner + quarantine in one transaction
   if(!S_RO)try{await idb.histPut(merged,histOwnerNow(),Q)}catch(e){}
   return{ok:true,source:src};
@@ -1258,7 +1270,7 @@ function cleanImport(d){
   const devDemo=(typeof prev.demoStart==='number'&&isFinite(prev.demoStart)&&prev.demoStart>0)?prev.demoStart:0;
   if(devDemo&&fileDemo)d.demoStart=Math.min(devDemo,fileDemo);else if(devDemo)d.demoStart=devDemo;else if(fileDemo)d.demoStart=fileDemo;
   if(typeof mzSignedIn==='function'&&mzSignedIn()){d.replacePending=Date.now();if(hadBody)d.replaceBody=1} // QA-02
-  try{localStorage.setItem('gym',JSON.stringify(d))}catch(_){alert('Не удалось сохранить данные из файла: память устройства заполнена. Текущие данные не изменены.');return} // QA-12
+  try{writeGymLocal(d)}catch(_){alert('Не удалось сохранить данные из файла: память устройства заполнена. Текущие данные не изменены.');return} // QA-12
   if(prev.active&&typeof stopTimer==='function'){try{stopTimer()}catch(_){}}
   S=d;
   try{ // QA-08: только используемые фото; ключ и формат проверяются
