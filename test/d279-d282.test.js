@@ -81,7 +81,7 @@ test('D-279: profile shows 1.0 (vNNN) from a single SW cache-version source', ()
   const feat = read('features.js');
   const html = read('index.html');
   const build = read('scripts/build-web.js');
-  assert.match(ver, /var SW_CACHE='moyzal-v171-shelf-reader'/);
+  assert.match(ver, require('./fixtures/current-release-cache.js').expectedCacheDeclaration);
   assert.equal((ver.match(/moyzal-v\d+/g) || []).length, 1);
   assert.equal(app.includes("SW_CACHE='moyzal-"), false);
   assert.equal(sw.includes("const C='moyzal-"), false);

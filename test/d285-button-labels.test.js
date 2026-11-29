@@ -68,7 +68,7 @@ function withProgram() {
 }
 
 test('D-285: cache-ver stays on the v138 line', () => {
-  assert.match(read('cache-ver.js').trim(), /^var SW_CACHE='moyzal-v171-shelf-reader';$/);
+  assert.match(read('cache-ver.js').trim(), require('./fixtures/current-release-cache.js').expectedCacheDeclaration);
 });
 
 test('D-285: RU/EN/LV triples for the five button labels', () => {

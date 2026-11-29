@@ -9,9 +9,9 @@ const vm = require('vm');
 const root = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 
-test('D-276: sw cache is moyzal-v171-shelf-reader; movekit.js and sync.js are in the precache', () => {
+test('D-276: sw cache is the current release cache; movekit.js and sync.js are in the precache', () => {
   const sw = read('sw.js');
-  assert.match(read('cache-ver.js'), /var SW_CACHE='moyzal-v171-shelf-reader'/);
+  assert.match(read('cache-ver.js'), require('./fixtures/current-release-cache.js').expectedCacheDeclaration);
   assert.match(sw, /const C=SW_CACHE/);
   assert.match(sw, /'movekit\.js'/);
   assert.match(sw, /'sync\.js'/);

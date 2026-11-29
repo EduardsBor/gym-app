@@ -41,7 +41,7 @@ test('D-286: tick/set-log handlers no longer rebuild the workout list; timers on
   const movekit = read('movekit.js');
   assert.match(movekit, /mkPosterPathUrls/);
   assert.match(movekit, /function posterUrlForPath\(/);
-  assert.match(read('cache-ver.js'), /moyzal-v171-shelf-reader/);
+  assert.match(read('cache-ver.js'), require('./fixtures/current-release-cache.js').expectedCacheDeclaration);
 });
 
 function gymState() {

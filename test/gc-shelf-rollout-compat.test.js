@@ -30,7 +30,8 @@ test('compatibility build always reads reserved shelf revisions and their altern
  assert.deepEqual(b.J('[S.block.id,S.block.next,S.program.length,S.workouts[0].id,starterSessionContext(null).starterMode]'),[id+'_s2',3,32,'unchanged-history',2]);
  assert.ok(b.J('S.program.every(d=>d.items.some(x=>x.exId==="pu-incline-home")&&!d.items.some(x=>starterLowImpactIsJump(x.exId)))'));
  assert.notEqual(b.J('exBy("pu-incline-home").name'),'?');
- assert.equal(b.J('movekitFile("pu-incline-home","b")'), '');
+ assert.equal(b.J('movekitFile("pu-incline-home","b")'), 'incline-push-up.mp4');
+ assert.equal(b.J('movekitFile("starter-incline-pushup","b")'), '');
  assert.equal(b.J('movekitFile("pu","b")'),'push-up.mp4');
  assert.deepEqual(b.J('Object.keys(STARTER_SHELF_REVISIONS).map(id=>catalogFind("starter-"+id).blockId)'),b.J('Object.keys(STARTER_SHELF_REVISIONS)'));
  assert.ok(b.J('catalogFind("starter-loss_nov_3_b_nobar_b36").desc.includes("есть прыжки")'));

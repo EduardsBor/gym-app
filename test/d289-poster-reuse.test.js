@@ -26,7 +26,7 @@ test('D-289: reuseMkPosters only reuses same-kind thumbnails', () => {
   assert.match(g, /athumb/);
   assert.match(g, /mkwide/);
   assert.match(g, /className/);
-  assert.match(read('cache-ver.js'), /moyzal-v171-shelf-reader/);
+  assert.match(read('cache-ver.js'), require('./fixtures/current-release-cache.js').expectedCacheDeclaration);
 });
 
 function gymState() {

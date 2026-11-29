@@ -216,5 +216,5 @@ test('P4: r2 revisions are not connected — no *_r2 blocks in data/blocks, save
 });
 
 test('v155: cache version', () => {
-  assert.match(read('cache-ver.js'), /var SW_CACHE='moyzal-v171-shelf-reader'/);
+  assert.match(read('cache-ver.js'), require('./fixtures/current-release-cache.js').expectedCacheDeclaration);
 });

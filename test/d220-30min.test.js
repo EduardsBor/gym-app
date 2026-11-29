@@ -160,7 +160,7 @@ test('saved Strength 30-min program keeps working unchanged: opens, shows workou
 });
 
 test('D-220: sw moyzal-v67, changelog, LV strings only in docs/LV-NEW-D220.md, no Helms/Refalo/Bell', () => {
-  assert.match(read('cache-ver.js'), /var SW_CACHE='moyzal-v171-shelf-reader'/);
+  assert.match(read('cache-ver.js'), require('./fixtures/current-release-cache.js').expectedCacheDeclaration);
   assert.match(read('sw.js'), /const C=SW_CACHE/);
   assert.match(read('CHANGELOG.md'), /D-220/);
   const lv = read('docs/LV-NEW-D220.md');
