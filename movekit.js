@@ -200,7 +200,7 @@ function movekitPlace() {
 }
 
 // Enable only after the verified clip and its poster are present in private storage.
-const MOVEKIT_INCLINE_CLIP_READY=false;
+const MOVEKIT_INCLINE_CLIP_READY=true;
 function movekitFile(id, place) {
   if (id === 'pu-incline-home') return MOVEKIT_INCLINE_CLIP_READY ? 'incline-push-up.mp4' : '';
   const pf = MOVEKIT_PLACE[id];
