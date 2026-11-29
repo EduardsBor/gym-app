@@ -773,10 +773,10 @@ test('Featured shelf: all 12 real button previews use exact blocks even with the
   assert.equal(r.preview.length,12);
   r.preview.forEach(([id,block,n,bar,days,start,unchanged,noBar,noEquipment],i)=>{
     assert.deepEqual([block,n,bar,days,start,unchanged,noBar,noEquipment],
-      [id.slice('starter-'.length),i===4||i===10?32:36,i>=6?'0':null,i===4||i===10?32:36,true,true,i>=6,false],id);
+      [id.slice('starter-'.length)+([1,5,6,7,8,9,10,11].includes(i)?'_s2':''),i===4||i===10?32:36,i>=6?'0':null,i===4||i===10?32:36,true,true,i>=6,false],id);
   });
-  assert.deepEqual(r.pilot,['mass_nov_3_g_b36_v3','mass_nov_3_g_b36']);
-  assert.deepEqual(r.apply,['today','mass_nov_3_g_b36',36,0,'Набор мышц для новичков']);
+  assert.deepEqual(r.pilot,['mass_nov_3_g_b36_v3','mass_nov_3_g_b36_s2']);
+  assert.deepEqual(r.apply,['today','mass_nov_3_g_b36_s2',36,0,'Набор мышц для новичков']);
 });
 test('The 12 proposed ready picks open the same catalog preview and actual workout; no-bar plans never show a hanging exercise', {skip}, async()=>{
   // These are existing catalog selections for the proposed shelf profiles, not a newly published shelf.
@@ -866,6 +866,8 @@ test('Featured shelf: no-jump option is reversible and applies only when explici
       const qs=s=>document.querySelector(s);
       const click=s=>{const e=qs(s);if(!e)throw Error('Missing '+s);e.click()};
       const card=id=>'[data-c="starter-'+id+'"]', opt='#starter-no-jump';
+      // Run the legacy shelf for the existing manual opt-in contract; the new default is tested separately.
+      delete STARTER_SHELF_REVISIONS[${JSON.stringify(blockId)}];
       const count=(days)=>[days.flatMap(d=>d.items).filter(i=>starterLowImpactIsJump(i.exId)).length,
         days.filter(d=>d.wu&&d.wu.cardio&&starterLowImpactIsJump(d.wu.cardio.id)).length];
       const snapshot=()=>JSON.stringify([S.program,S.prof,S.block,S.workouts,S.consentHealth]);
@@ -920,6 +922,7 @@ test('Featured Home equipment persists through reload and scopes preview and liv
     const pick=id=>click('#modal [data-p="'+id+'"]');
     const ids=()=>[...document.querySelectorAll('#modal:not(.hidden) [data-p]')].map(b=>b.dataset.p);
     const bad=()=>ids().filter(id=>['mk-parralel-bar-dips','pull','dead-hang','w_scpull','jump','jump-rope','bp','dbp','mk-treadmill-run'].includes(id));
+    delete STARTER_SHELF_REVISIONS['loss_nov_3_b_nobar_b36'];
     const planId='loss_nov_3_b_nobar_b36',card='[data-c="starter-'+planId+'"]';
     const prePos=(id)=>{const di=PV.gen.days.findIndex(d=>d.items.some(i=>i.exId===id));return [di,PV.gen.days[di].items.findIndex(i=>i.exId===id)]};
     const route=()=>{click('nav [data-v="more"]');click('[data-pf="quiz"]');click('#qcat')};
@@ -986,6 +989,7 @@ test('Featured Home replacement still blocks clinician-flagged choices and a pre
   const r=await inChrome(st,'ru',{},`
     const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
     click('nav [data-v="more"]');click('[data-pf="quiz"]');click('#qcat');
+    delete STARTER_SHELF_REVISIONS['loss_nov_3_b_nobar_b36'];
     click('[data-c="starter-loss_nov_3_b_nobar_b36"]');
     const i=PV.gen.days[0].items.findIndex(it=>it.exId==='mk-diamond-push-ups');
     q('[data-di="0"]').open=true;click('[data-sw="0,'+i+'"]');
@@ -1596,22 +1600,67 @@ test('floating exercise notice keeps the visible rest clock clear when scrolling
   }
 });
 
-test('Compatibility phase: current web offers only old-reader plan IDs and preserves prior history', {skip}, async()=>{
+test('Current shelf: revised home starter preserves prior history and advances after a workout', {skip}, async()=>{
  const r=await inChrome(oldState('ru',[]),'ru',{},`
   const q=s=>document.querySelector(s), click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
   go('catalog');
   const id='fit_nov_2_b_nobar_b32', btn=q('[data-c="starter-'+id+'"]');
   const old=JSON.stringify(S.workouts);
   R.title=btn.textContent.trim();
-  R.flag=STARTER_SHELF_ASSIGN_REVISIONS;
-  R.allCompatible=catalogStarters().every(c=>!c.blockId.endsWith('_s2'));
-  btn.click();R.preview=[PV.gen.blockId,PV.gen.days.length,!!q('#starter-no-jump')];
+  R.revised=catalogStarters().filter(c=>c.blockId.endsWith('_s2')).length;
+  btn.click();R.preview=[PV.gen.blockId,PV.gen.days.length,!!q('#starter-no-jump')?.checked];
   click('#pstart');click('#start');click('[data-done]');click('#fin2');
   R.finish=[S.block.id,S.block.next,JSON.stringify(S.workouts.slice(0,-1))===old,S.workouts.at(-1).items[0].sets.length];
  `,'',true,320);
  assert.deepEqual(r.errors,[]);
  assert.equal(r.title,'Домашний старт на 2 раза в неделю');
- assert.equal(r.flag,false);assert.equal(r.allCompatible,true);
- assert.deepEqual(r.preview,['fit_nov_2_b_nobar_b32',32,true]);
- assert.deepEqual(r.finish,['fit_nov_2_b_nobar_b32',1,true,1]);
+ assert.equal(r.revised,8);
+ assert.deepEqual(r.preview,['fit_nov_2_b_nobar_b32_s2',32,true]);
+ assert.deepEqual(r.finish,['fit_nov_2_b_nobar_b32_s2',1,true,1]);
+});
+test('Home foundations local browser: accessible strength choices, no-jump default, assignment and actual workout', {skip}, async()=>{
+ for(const [lang,width,tip] of [['ru',320,'Недели 1–2'],['en',390,'Weeks 1–2'],['lv',320,'1.–2. nedēļa']]){
+  const st=oldState(lang,[]);
+  const r=await inChrome(st,lang,{},`
+    const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+    const ids=d=>d.items.map(x=>x.exId).concat(wuRows(d.wu).map(x=>x.id),cdRows(d.cd).map(x=>x.id));
+    const numberOfJumpDays=()=>PV.gen.days.filter(d=>ids(d).some(starterLowImpactIsJump)).length;
+    const current=JSON.stringify([S.block,S.program,S.workouts]);
+    go('catalog');
+    for(const id of ['fit_nov_3_b_nobar_b36','loss_nov_3_b_nobar_b36','fit_nov_2_b_nobar_b32']){
+      click('[data-c="starter-'+id+'"]');
+      const o='#starter-no-jump', def=[q(o).checked,numberOfJumpDays()];click(o);
+      const optional=[q(o).checked,numberOfJumpDays()];click(o);
+      (R.starters||=[]).push([id,def,optional,q(o).checked,numberOfJumpDays(),JSON.stringify([S.block,S.program,S.workouts])===current]);
+      click('#pback');
+    }
+    click('[data-c="starter-str_nov_3_b_nobar_b36"]');
+    const s='#starter-strength-press-path';await until(()=>q(s).textContent.startsWith(${JSON.stringify(tip)}));
+    R.tip=q(s).textContent;R.noJumpChoice=!q('#starter-no-jump');
+    const di=17;
+    const day=q('[data-di="'+di+'"]');day.open=true;
+    const ii=PV.gen.days[di].items.findIndex(i=>i.exId==='pu-incline-home');
+    click('[data-sw="'+di+','+ii+'"]'); const o=()=>q('#modal [data-p="pu"]');R.laterCanChooseFloor=!!o();
+    click('#modal [data-p="pu"]');R.laterFloor=PV.gen.days[di].items[ii].exId;
+    click('[data-sw="'+di+','+ii+'"]');click('#modal [data-p="pu-incline-home"]');R.laterReturn=PV.gen.days[di].items[ii].exId;
+    click('#pstart');R.selected=[S.block.id,S.block.starterMode];
+    click('#start');const a=S.active, ai=a.items.findIndex(i=>i.exId==='pu-incline-home');
+    R.active=[ai>=0,a.items.some(i=>i.exId==='backpack-row'),!a.items.some(i=>i.exId==='towel-row'),JSON.stringify(S.workouts)===JSON.parse(current).map(JSON.stringify)[2]];
+    click('[data-ws="'+ai+'"]'); R.activeFloor=!!o(); click('#mc');
+  `,'',true,width);
+  assert.deepEqual(r.errors,[],lang);
+  for(const [id,d,off,again,after,unchanged] of r.starters){
+   assert.deepEqual(d,[true,0],id);
+   assert.equal(off[0],false,id); assert.ok(off[1]>0,id);
+   assert.deepEqual([again,after,unchanged],[true,0,true],id);
+  }
+  assert.equal(r.starters.length,3);
+  assert.ok(r.tip.startsWith(tip),lang);
+  assert.equal(r.noJumpChoice,true,lang);
+  assert.equal(r.laterCanChooseFloor,true,lang);
+  assert.deepEqual([r.laterFloor,r.laterReturn],['pu','pu-incline-home'],lang);
+  assert.deepEqual(r.selected,['str_nov_3_b_nobar_b36_s2',1],lang);
+  assert.deepEqual(r.active,[true,true,true,true],lang);
+  assert.equal(r.activeFloor,true,lang);
+ }
 });

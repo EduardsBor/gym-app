@@ -10,7 +10,7 @@ const { expectedCacheName, expectedCacheDeclaration } = require('./fixtures/curr
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
 test('release worker precaches fresh files before removing the previous app cache', async () => {
-  const previous = 'moyzal-v171-shelf-reader';
+  const previous = 'moyzal-v172-movekit-incline';
   const videoCache = 'moyzal-movekit-v1';
   const existing = new Set([previous, videoCache]);
   const handlers = {};
@@ -21,12 +21,13 @@ test('release worker precaches fresh files before removing the previous app cach
     caches: {
       async open(key) {
         existing.add(key);
-        return { async addAll(requests) { precached.push(...requests); timeline.push('precache'); } };
+        return { async keys() { return []; }, async addAll(requests) { precached.push(...requests); timeline.push('precache'); } };
       },
       async keys() { return [...existing]; },
       async delete(key) { timeline.push('delete'); return existing.delete(key); },
     },
     self: {
+      registration: { scope: 'https://stand.invalid/gym-app/' },
       addEventListener(type, handler) { handlers[type] = handler; },
       skipWaiting() {},
       clients: { async claim() { timeline.push('claim'); } },
@@ -47,6 +48,7 @@ test('release worker precaches fresh files before removing the previous app cach
 
   await dispatch('install');
   assert.deepEqual(existing, new Set([previous, videoCache, expectedCacheName]));
+  assert.equal(new Set(precached.map(request=>request.url)).size, precached.length);
   for (const file of ['index.html', 'movekit.js', 'data/blocks/shelf/fit_nov_2_b_nobar_b32_s2.json']) {
     assert.ok(precached.some(request => request.url === file && request.cache === 'reload'), file);
   }

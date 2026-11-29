@@ -33,7 +33,7 @@ test('compatibility build always reads reserved shelf revisions and their altern
  assert.equal(b.J('movekitFile("pu-incline-home","b")'), 'incline-push-up.mp4');
  assert.equal(b.J('movekitFile("starter-incline-pushup","b")'), '');
  assert.equal(b.J('movekitFile("pu","b")'),'push-up.mp4');
- assert.deepEqual(b.J('Object.keys(STARTER_SHELF_REVISIONS).map(id=>catalogFind("starter-"+id).blockId)'),b.J('Object.keys(STARTER_SHELF_REVISIONS)'));
- assert.ok(b.J('catalogFind("starter-loss_nov_3_b_nobar_b36").desc.includes("есть прыжки")'));
- assert.ok(b.J('catalogFind("starter-mass_mid_4_b_nobar_b36").desc.includes("упражнения на верх тела")'));
+ assert.deepEqual(b.J('Object.keys(STARTER_SHELF_REVISIONS).map(id=>catalogFind("starter-"+id).blockId)'),b.J('Object.values(STARTER_SHELF_REVISIONS).map(row=>row[0])'));
+ assert.ok(b.J('catalogFind("starter-loss_nov_3_b_nobar_b36").desc.includes("По умолчанию ходьба")'));
+ assert.ok(b.J('catalogFind("starter-mass_mid_4_b_nobar_b36").desc.includes("два на ноги")'));
 });

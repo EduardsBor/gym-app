@@ -186,13 +186,6 @@ const CATALOG_STARTERS=[
  ['fit_nov_2_b_nobar_b32','Домашний старт на 2 раза в неделю','Два занятия на всё тело в неделю с ходьбой или прыжками в конце.','homeSlide'],
  ['mass_mid_4_b_nobar_b36','Набор мышц дома: следующий уровень','Четыре занятия в неделю: два на верх тела и два на ноги. Для тех, кто уже регулярно тренируется дома.','homeSlide',true]
 ];
-// Compatibility release first: ship readers/assets, without assigning new IDs to accounts.
-// Do not enable in source until every client allowed to share the account can read these IDs.
-const STARTER_SHELF_ASSIGN_REVISIONS=false;
-const STARTER_SHELF_LEGACY_DESCRIPTIONS={
- loss_nov_3_b_nobar_b36:'Совмещай силовые упражнения на всё тело с кардио. В текущем плане есть прыжки.',
- mass_mid_4_b_nobar_b36:'Два занятия на верх тела и два с акцентом на ноги. В дни с акцентом на ноги есть и упражнения на верх тела.'
-};
 const STARTER_SHELF_REVISIONS={"mass_nov_3_b_nobar_b36":["mass_nov_3_b_nobar_b36_s2","55–70 мин"],"mass_mid_4_b_nobar_b36":["mass_mid_4_b_nobar_b36_s2","60–80 мин"],"mass_nov_3_g_b36":["mass_nov_3_g_b36_s2","60–70 мин"],"mass_mid_4_g_b36":["mass_mid_4_g_b36_s2","55–80 мин"],"fit_nov_3_b_nobar_b36":["fit_nov_3_b_nobar_b36_s2","50–70 мин"],"str_nov_3_b_nobar_b36":["str_nov_3_b_nobar_b36_s2","50–75 мин"],"loss_nov_3_b_nobar_b36":["loss_nov_3_b_nobar_b36_s2","55–70 мин"],"fit_nov_2_b_nobar_b32":["fit_nov_2_b_nobar_b32_s2","55–70 мин"]};
 const STARTER_SHELF_BASE=Object.fromEntries(Object.entries(STARTER_SHELF_REVISIONS).map(([base,[id]])=>[id,base]));
 const FOUNDATION_EASY_PUSH={id:'pu-incline-home',name:'Отжимания от высокой опоры',group:'Грудь'};
@@ -248,9 +241,9 @@ function catalogStarters(){
  const index=new Map(catalogIndexList().map(b=>[b.id,b]));
  return CATALOG_STARTERS.flatMap(([blockId,name,desc,kit,deload])=>{
   const b=index.get(blockId);if(!b)return[];
-  const rev=STARTER_SHELF_ASSIGN_REVISIONS?STARTER_SHELF_REVISIONS[blockId]:null;
+  const rev=STARTER_SHELF_REVISIONS[blockId];
   const place=b.place==='b_nobar'?'b':'g';
-  return[{id:'starter-'+blockId,starter:true,blockId:rev?rev[0]:blockId,name,desc:rev?desc:(STARTER_SHELF_LEGACY_DESCRIPTIONS[blockId]||desc),kit,deload,
+  return[{id:'starter-'+blockId,starter:true,blockId:rev?rev[0]:blockId,name,desc,kit,deload,
    a:{sex:'m',prio:[],lim:[],goal:b.goal,level:b.level,days:b.days,place,bar:place==='b'?'0':undefined,len:70,lenLabel:rev?rev[1]:b.duration_label}}];
  });
 }
@@ -294,6 +287,8 @@ function migrateLegacyPlans(){const drop='w_scpu';let ch=false;
   if(S.active.warm&&Array.isArray(S.active.warm.c)&&S.active.warm.wu){const n=(S.active.warm.wu.cardio?1:0)+(S.active.warm.wu.mob?S.active.warm.wu.mob.length:0)+(S.active.warm.wu.ramp?S.active.warm.wu.ramp.length:0);if(S.active.warm.c.length!==n)S.active.warm.c=Array.from({length:n},(_,i)=>!!S.active.warm.c[i])}}
  return ch}
 const allEx=()=>EX.concat(S.custom||[]), exBy=id=>allEx().find(e=>e.id===id)||(id===STARTER_EASY_PUSH.id?STARTER_EASY_PUSH:id===FOUNDATION_EASY_PUSH.id?FOUNDATION_EASY_PUSH:legacyEx(id))||{name:'?',group:''};
+META[STARTER_EASY_PUSH.id]='b|p';
+BWX.add(STARTER_EASY_PUSH.id);
 if(migrateLegacyPlans())save();
 // 13.11.2026: автозамена id переименовала поле замера «calf» (икра). Возвращаем замеры, сохранённые под ошибочным ключом.
 (function(){const bad='mk-standing-calf-raise-machine';let ch=false;(Array.isArray(S.body)?S.body:[]).forEach(b=>{if(b&&Object.prototype.hasOwnProperty.call(b,bad)){if(b.calf==null||b.calf==='')b.calf=b[bad];delete b[bad];ch=true}});if(ch)save()})();
@@ -459,16 +454,19 @@ function preview(pr,back){
   if(gen.blockId!==pr.blockId||!gen.days.length)return toast(catalogT('Не удалось открыть программу. Попробуй ещё раз.'));
  }else gen=generate(pr.a);
  PV={pr,back,gen};
- if(pr.starter&&typeof starterLowImpact==='function'&&starterLowImpactAvailable(pr.blockId))PV.starterBase=gen;
+ if(pr.starter&&typeof starterLowImpact==='function'&&starterLowImpactAvailable(pr.blockId)){
+  PV.starterBase=gen;
+  if(starterFoundation(pr.blockId)){PV.noJump=true;PV.gen=starterLowImpact(gen,pr.a)}
+ }
  view='preview';renderPreview()}
 function renderPreview(){const{pr,gen}=PV,a=pr.a;$('#title').textContent='Программа';$('#nav').classList.add('hidden');
  const refs=[...new Set(gen.why.flatMap(w=>w[1]))],summary=PV.back==='catalog'&&!pr.starter?catalogSummary(pr):'';
- const desc=PV.noJump&&pr.blockId==='loss_nov_3_b_nobar_b36'?'Совмещай силовые упражнения на всё тело с кардио.':pr.desc;
+ const desc=PV.noJump&&starterBaseId(pr.blockId)==='loss_nov_3_b_nobar_b36'?'Совмещай силовые упражнения на всё тело с кардио.':pr.desc;
  const jumpOption=PV.starterBase?`<div class="qfilter-options starter-options">
   <label for="starter-no-jump"><input type="checkbox" id="starter-no-jump" aria-describedby="starter-no-jump-tip"${PV.noJump?' checked':''}> <span>Без прыжков</span></label>
   <p class="mut" id="starter-no-jump-tip">В разминке и кардио вместо прыжков будет ходьба. Время не изменится.</p></div>`:'';
- app.innerHTML=`<div class="card"><h2 style="margin-top:0">${esc(pr.name)}</h2><div class="mut">${esc(desc)}</div><div style="margin-top:8px">${tags(a,pr.starter)}</div>${pr.starter?catalogStarterInfo(pr):''}${summary?`<p class="mut" id="catalog-preview-summary">${esc(summary)}</p>`:''}${gen.timeLabel&&!pr.starter?`<p class="mut" style="margin-bottom:0">Реальное время с разминкой и заминкой: ${esc(gen.timeLabel)}${gen.shorter?' — тренировка короче выбранного времени: объём новичка не раздуваем.':''}</p>`:''}${gen.advice?`<p class="mut">${esc(gen.advice)}</p>`:''}${jumpOption}</div>
- ${gen.days.length>4?'<p class="mut">Нажми на тренировку, чтобы открыть упражнения.</p>':''}${gen.days.map((d,di)=>`${weekHead(gen.days,di)}<details class="card dayc"${gen.days.length<=4||di===PV.open?' open':''} data-di="${di}"><summary><b>${esc(workoutLabel(d,di))}</b> <span class="mut">≈ ${dayMin(d,a)} мин · ${d.items.length} упражн.</span></summary>${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d):''}${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,a).min} мин</span></summary>${warmHTML(warmPlan(d,a))}</details>`}${d.items.map((it,ii)=>`<div class="li"><span class="grow">${esc(exBy(it.exId).name)}</span>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span>${altCands(it.exId).length?`<button class="sm" data-sw="${di},${ii}" aria-label="Заменить">⇄</button>`:''}</div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}</details>`).join('')}
+ app.innerHTML=`<div class="card"><h2 style="margin-top:0">${esc(pr.name)}</h2><div class="mut">${esc(pr.starter?catalogT(desc):desc)}</div><div style="margin-top:8px">${tags(a,pr.starter)}</div>${pr.starter?catalogStarterInfo(pr):''}${summary?`<p class="mut" id="catalog-preview-summary">${esc(summary)}</p>`:''}${gen.timeLabel&&!pr.starter?`<p class="mut" style="margin-bottom:0">Реальное время с разминкой и заминкой: ${esc(gen.timeLabel)}${gen.shorter?' — тренировка короче выбранного времени: объём новичка не раздуваем.':''}</p>`:''}${gen.advice?`<p class="mut">${esc(gen.advice)}</p>`:''}${jumpOption}${pr.blockId==='str_nov_3_b_nobar_b36_s2'?`<p class="mut" id="starter-strength-press-path">${esc(catalogT(STARTER_STRENGTH_PRESS_PATH))}</p>`:''}</div>
+ ${gen.days.length>4?'<p class="mut">Нажми на тренировку, чтобы открыть упражнения.</p>':''}${gen.days.map((d,di)=>`${weekHead(gen.days,di)}<details class="card dayc"${gen.days.length<=4||di===PV.open?' open':''} data-di="${di}"><summary><b>${esc(workoutLabel(d,di))}</b> <span class="mut">≈ ${dayMin(d,a)} мин · ${d.items.length} упражн.</span></summary>${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d):''}${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,a).min} мин</span></summary>${warmHTML(warmPlan(d,a))}</details>`}${d.items.map((it,ii)=>`<div class="li"><span class="grow">${esc(exBy(it.exId).name)}</span>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span>${starterSwapAvailable(it.exId,pr.starter?starterHomeContext(pr.blockId,PV.noJump?2:1,a):a)?`<button class="sm" data-sw="${di},${ii}" aria-label="Заменить">⇄</button>`:''}</div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}</details>`).join('')}
  <h2>Почему программа построена так</h2><div class="card">${gen.why.map(([t,r])=>`<p style="margin:6px 0">• ${t} ${r.length?`<span class="mut">${r.map(k=>'['+(refs.indexOf(k)+1)+']').join('')}</span>`:''}</p>`).join('')}
  <div class="mut" style="font-size:12px;margin-top:10px">${refs.map((k,i)=>`<p>[${i+1}] ${SRC[k]}</p>`).join('')}</div></div>
  <button class="pri full" id="pstart">Начать программу</button><button class="full" id="pback" style="margin:8px 0 20px">← Назад</button>`;
@@ -1230,7 +1228,9 @@ if('serviceWorker'in navigator){const had=!!navigator.serviceWorker.controller;l
 document.addEventListener('DOMContentLoaded',()=>{
  const start=()=>{go('today');
   if(S_BROKEN)setTimeout(()=>alert(S_RO?'Сохранённые данные повреждены и не читаются. Приложение открыто без записи, чтобы их не затереть. Освободи место в браузере и перезапусти.':'Сохранённые данные были повреждены и не прочитались. Их копия сохранена на устройстве (gym_broken). Восстанови данные из резервной копии или войди в аккаунт.'),300)};
- Promise.resolve(typeof histReady!=='undefined'?histReady:null).catch(()=>{}).then(start);
+ Promise.resolve(typeof histReady!=='undefined'?histReady:null).catch(()=>{})
+  .then(()=>typeof preloadSavedBlock==='function'&&S&&S.block?preloadSavedBlock(S.block.id):null)
+  .then(start);
 });
 // D-207: ask once (after first saved workout or when data already exists). Result is stored in gymPersist; no repeat prompts.
 try{requestPersist()}catch(e){}

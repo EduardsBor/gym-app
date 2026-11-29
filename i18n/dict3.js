@@ -7,6 +7,8 @@ const DICT3=[
 ['Сбросить фильтры','Reset filters','Atiestatīt filtrus'],
 ['По этим фильтрам программы не найдены.','No programs match these filters.','Atlasītajiem filtriem neatbilst neviena programma.'],
 // Featured ready-program shelf. Russian titles and descriptions reviewed by the product owner.
+['Четыре занятия в неделю: два на верх тела и два на ноги. Для тех, кто уже регулярно тренируется дома.','Four sessions a week: two upper-body and two lower-body. For people already training regularly at home.','Četri treniņi nedēļā: divi ķermeņa augšdaļai un divi kājām. Paredzēts tiem, kuri jau regulāri trenējas mājās.'],
+['Совмещай силовые упражнения на всё тело с кардио. По умолчанию ходьба, прыжки можно включить.','Combine full-body strength work with cardio. Walking is the default; you can switch on jumps.','Apvieno visa ķermeņa spēka vingrinājumus ar kardio. Pēc noklusējuma ir iešana; lēcienus var ieslēgt.'],
 ['В зале','At the gym','Trenažieru zālē'],
 ['Дома без турника','At home without a pull-up bar','Mājās bez pievilkšanās stieņa'],
 ['Все программы','All programs','Visas programmas'],

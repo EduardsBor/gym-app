@@ -82,6 +82,22 @@ function fetchBlockFile(id){
 }
 function getBlock(id){if(!id)return null;return BLOCKS[id]||fetchBlockFile(id)||null}
 
+// Synchronous XHR can bypass the service worker. Hydrate the saved block from
+// the local release cache before rendering the workout controls on a cold start.
+async function preloadSavedBlock(id){
+  const url=blockFileUrl(id);
+  if(!url||BLOCKS[id]||typeof caches==='undefined'||typeof SW_CACHE!=='string')return;
+  try{
+    const local=await caches.open(SW_CACHE);
+    const response=await local.match(url);
+    if(!response||!response.ok)return;
+    const json=await response.json();
+    const block=unwrapBlock(json);
+    if(block&&block.id===id&&!BLOCKS[id])registerBlock(block);
+  }catch(e){}
+}
+
+
 function blocksEnabled(){
   try{
     const search=(typeof location!=='undefined'&&location.search)||'';

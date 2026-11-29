@@ -126,7 +126,7 @@ test('D-280: after a program is applied, its block file is cached asynchronously
   assert.match(blocks, /postMessage\(\{type:'cache-block',url:url\}\)/);
   assert.match(blocks, /if\(S\.block&&S\.block\.id\)cacheBlockFile\(S\.block\.id\)/);
   assert.match(sw, /d\.type!=='cache-block'/);
-  assert.match(sw, /\^data\\\/blocks\\\/\[a-z0-9_\]\+\\.json\$/);
+  assert.match(sw, /if\(!BLOCK_FILE\.test\(url\)\)return/);
 
   const posts = [];
   const g = {
@@ -173,7 +173,9 @@ test('D-280: after a program is applied, its block file is cached asynchronously
   // Run only the message listener extracted from sw.js (avoid install/fetch).
   const msg = sw.match(/self\.addEventListener\('message',[\s\S]*?\n\}\);/);
   assert.ok(msg);
-  vm.runInNewContext(msg[0], env);
+  const allowed = sw.match(/^const BLOCK_FILE=.*;$/m);
+  assert.ok(allowed);
+  vm.runInNewContext(allowed[0] + '\n' + msg[0], env);
   env.self.onmessage({ data: { type: 'cache-block', url: 'data/blocks/mass_mid_4_d_b36.json' }, waitUntil() {} });
   env.self.onmessage({ data: { type: 'cache-block', url: 'https://evil.example/x.json' }, waitUntil() {} });
   env.self.onmessage({ data: { type: 'cache-block', url: 'data/blocks/../app.js' }, waitUntil() {} });
@@ -209,7 +211,7 @@ test('D-282: anim3d leftovers are gone; legacy place d suggests Дом; user_sta
   assert.equal(sw.includes('anim3d'), false);
   assert.equal(sw.includes('moyzal-anim3d'), false);
   assert.match(tech, /function hasAnim\(id\)\{return false\}/);
-  assert.match(sw, /x!==C&&x!=='moyzal-movekit-v1'/);
+  assert.match(sw, /name!==C&&name!=='moyzal-movekit-v1'/);
   assert.match(app, /if\(Q\.place==='d'\)Q\.place='b'/);
   assert.match(app, /place:place==='d'\?'b':place/);
   assert.match(feat, /function obStart\(from\)\{openQuestionnaire\(from\)\}/);
