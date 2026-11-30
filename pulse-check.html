@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JRbgD/Hdf4VEmBh4sxXEhwAbIfFb+8/ZBrPPSI2GfhQ='; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>GymCaptain · Проверка пульсометра</title>
+</head>
+<body>
+<h1>Проверка пульсометра</h1>
+<p>Открой страницу в Chrome на Android. На часах или датчике включи трансляцию пульса по Bluetooth, если устройство это поддерживает.</p>
+<p>Проверка только подтверждает получение сигнала. Значение пульса не показывается, не сохраняется и не отправляется. Вход в аккаунт не нужен.</p>
+<button id="start" type="button">Проверить датчик</button>
+<button id="stop" type="button" disabled>Остановить</button>
+<p id="status" role="status">Датчик не подключён.</p>
+<p><a href="./">Вернуться в GymCaptain</a></p>
+<script>
+'use strict';
+const statusEl=document.querySelector('#status'), start=document.querySelector('#start'), stop=document.querySelector('#stop');
+const capable=isSecureContext && !!navigator.bluetooth?.requestDevice;
+let generation=0, connection=null, timer=null;
+const say=text=>{statusEl.textContent=text};
+function reset(text){
+  generation++;
+  clearTimeout(timer);
+  const c=connection;
+  connection=null;
+  if(c){
+    c.device.removeEventListener('gattserverdisconnected',c.gone);
+    if(c.ch && c.read)c.ch.removeEventListener('characteristicvaluechanged',c.read);
+    if(c.device.gatt.connected)c.device.gatt.disconnect();
+  }
+  start.disabled=!capable;stop.disabled=true;
+  if(text)say(text);
+}
+function validMeasurement(v){
+  if(!v||v.byteLength<2)return false;
+  const wide=(v.getUint8(0)&1)!==0;
+  if(wide&&v.byteLength<3)return false;
+  const value=wide?v.getUint16(1,true):v.getUint8(1);
+  return value>=30&&value<=230;
+}
+start.onclick=async()=>{
+  if(!capable||start.disabled)return;
+  start.disabled=true;
+  const gen=++generation;
+  say('Выбери датчик в меню Bluetooth.');
+  try{
+    const device=await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}]});
+    if(gen!==generation)return;
+    const c={device,gone:()=>{if(gen===generation)reset('Датчик отключился. Можно подключить снова.')}};
+    connection=c;
+    stop.disabled=false;
+    say('Подключаюсь к датчику…');
+    timer=setTimeout(()=>{if(gen===generation)reset('Датчик не передал сигнал. Проверь режим трансляции и попробуй снова.')},20000);
+    const gatt=await device.gatt.connect();
+    if(gen!==generation){if(gatt.connected&&connection?.device!==device)gatt.disconnect();return}
+    device.addEventListener('gattserverdisconnected',c.gone);
+    const service=await gatt.getPrimaryService('heart_rate');
+    if(gen!==generation)return;
+    c.ch=await service.getCharacteristic('heart_rate_measurement');
+    if(gen!==generation)return;
+    c.read=ev=>{
+      if(gen!==generation||!validMeasurement(ev.target.value))return;
+      reset('Сигнал пульса получен ✓ Датчик отключён. Данные не сохранены.');
+    };
+    c.ch.addEventListener('characteristicvaluechanged',c.read);
+    say('Датчик подключён. Жду сигнал пульса…');
+    await c.ch.startNotifications();
+  }catch(e){
+    if(gen!==generation)return;
+    reset(e?.name==='NotFoundError'||e?.name==='AbortError'?'Датчик не выбран. Можно попробовать снова.':e?.name==='NotAllowedError'?'Нет разрешения Bluetooth. Проверь разрешения Chrome и попробуй снова.':'Не удалось получить сигнал. Проверь режим трансляции и попробуй снова.');
+  }
+};
+stop.onclick=()=>reset('Проверка остановлена.');
+addEventListener('pagehide',()=>reset());
+if(!capable)reset('Открой эту страницу в обычном Chrome на Android. Внутри приложения и в Safari этот тест не работает.');
+</script>
+</body>
+</html>
