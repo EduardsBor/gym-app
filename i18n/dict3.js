@@ -627,4 +627,14 @@ const DICT3=[
 ['Запиши противовес в кг — без него прогрессию не посчитать','Log the assistance weight in kg — without it, progression can\'t be calculated','Ieraksti pretsvaru (kg) — bez tā progresiju nevar aprēķināt'],
 ['Нижняя граница пока не выходит — можно взять более лёгкий вариант','You can\'t reach the minimum reps yet — you can switch to an easier variation','Vēl nevari sasniegt apakšējo robežu — vari izvēlēties vieglāku variantu'],
 ['Заменить упражнения и в этой тренировке плана? Если она уже выполнена, история и рабочие веса не изменятся.','Replace the exercises in this plan workout too? If it is already done, history and working weights are not changed.','Aizstāt vingrinājumus arī šajā plāna treniņā? Ja tas jau ir izpildīts, vēsture un darba svari netiek mainīti.'],
-]
+ ["Если ничего не делать, тренировка закроется в течение 5 минут.", "Without activity, this workout will close within 5 minutes.", "Ja nebūs nekādu darbību, treniņš tiks aizvērts 5 minūšu laikā."],
+ ["Продолжить тренировку", "Continue workout", "Turpināt treniņu"],
+ ["Тренировка закрыта. Выполненное сохранено как неполная тренировка.", "Workout closed. Your activity was saved as an incomplete workout.", "Treniņš aizvērts. Paveiktais saglabāts kā nepabeigts treniņš."],
+ ["Тренировка закрыта из-за бездействия. Сохранять было нечего.", "Workout closed due to inactivity. There was nothing to save.", "Treniņš aizvērts neaktivitātes dēļ. Nebija, ko saglabāt."],
+ ["Неполная тренировка", "Incomplete workout", "Nepabeigts treniņš"],
+ ["Время не определено", "Duration unavailable", "Ilgums nav zināms"],
+ ["Не удалось закрыть тренировку. Открой приложение заново.", "Could not close the workout. Reopen the app.", "Neizdevās aizvērt treniņu. Atver lietotni vēlreiz."],
+ ["Упражнений выполнено", "Exercises completed", "Izpildītie vingrinājumi"],
+ ["Подходы в незавершённых упражнениях", "Sets in unfinished exercises", "Piegājieni nepabeigtos vingrinājumos"],
+["Открыта устаревшая копия тренировки. Обнови страницу, чтобы продолжить.", "This workout has changed. Reload the page to continue.", "Treniņš ir mainījies. Atjaunini lapu, lai turpinātu."]
+];

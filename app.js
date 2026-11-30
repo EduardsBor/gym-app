@@ -260,14 +260,16 @@ function catalogSummary(c){if(c.summary)return c.summary;const pl=catalogCardPla
 
 // Повреждённая запись не должна ломать запуск: сохраняем её в ключ gym_broken и стартуем с пустого состояния.
 // S_RO — копию сохранить не удалось; тогда ничего не пишем, чтобы не затереть единственный экземпляр данных.
-let S=null,S_BROKEN=false,S_RO=false;
-try{S=JSON.parse(localStorage.getItem('gym')||'null')}catch(e){S_BROKEN=true;try{localStorage.setItem('gym_broken',localStorage.getItem('gym'))}catch(_){S_RO=true}}
+let S=null,S_BROKEN=false,S_RO=false,gymLocalCopy=null;
+try{const raw=localStorage.getItem('gym');S=JSON.parse(raw||'null');gymLocalCopy=raw}catch(e){S_BROKEN=true;try{localStorage.setItem('gym_broken',localStorage.getItem('gym'))}catch(_){S_RO=true}}
 if(!S||typeof S!=='object'||Array.isArray(S))S={custom:[],workouts:[],next:0};
 if(S.goal&&!S.prof){S.prof={goal:S.goal,sex:'m',level:'mid',days:S.days||3,len:60,place:'g',prio:[],lim:[]};S.progName='Моя программа: '+GOALS[S.goal]}S.custom=S.custom||[];S.body=S.body||[];S.workouts=S.workouts||[];S.templates=S.templates||[];S.deletedTemplates=S.deletedTemplates||[];S.eqProfiles=S.eqProfiles||[];S.deletedEqProfiles=S.deletedEqProfiles||[];S.v=2;
+// Remember the exact bytes read at boot or written by this tab, not its normalized in-memory state.
+function writeGymLocal(state){const raw=JSON.stringify(state);localStorage.setItem('gym',raw);gymLocalCopy=raw}
 let saveWarnAt=0;
 function save(){if(S_RO)return;
  if(window.mzBeforeSave)window.mzBeforeSave();
- try{localStorage.setItem('gym',JSON.stringify(S))}
+ try{writeGymLocal(S)}
  catch(e){if(Date.now()-saveWarnAt>30000){saveWarnAt=Date.now();toast('⚠ Не удалось сохранить: память браузера заполнена. Сделай экспорт в «Профиле».')}return}
  if(typeof saveHistory==='function')try{saveHistory()}catch(e){}
  if(typeof requestPersist==='function')try{requestPersist()}catch(e){}
@@ -316,6 +318,108 @@ function wclockFmt(s){s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=M
 function wclockTick(){const el=typeof document!=='undefined'&&document.getElementById&&document.getElementById('wclock');if(!el)return;const A=typeof S!=='undefined'&&S&&S.active;
  if(!A||!A.start){el.hidden=true;el.textContent='';return}el.hidden=false;el.textContent='⏱ '+wclockFmt((Date.now()-A.start)/1000)}
 setInterval(wclockTick,1000);if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('visibilitychange',wclockTick);
+// Expiry uses the last deliberate workout action, not the elapsed/rest clocks or a sync write.
+const WORKOUT_IDLE_MS=60*60*1000,WORKOUT_IDLE_WARN_MS=5*60*1000;
+let workoutIdleReady=false,workoutIdleBanner=null;
+function workoutIdleDue(A,now=Date.now()){const at=A?.idle?.at;return Number.isFinite(at)&&at>0&&now-at>=WORKOUT_IDLE_MS}
+function workoutIdlePaint(show){
+ if(!workoutIdleBanner&&show){
+  const top=$('#top');if(!top)return;
+  const banner=document.createElement('div');banner.className='workout-idle';
+  banner.innerHTML='<span role="status">Если ничего не делать, тренировка закроется в течение 5 минут.</span><button class="sm" id="workout-continue">Продолжить тренировку</button>';
+  banner.querySelector('button').onclick=workoutIdleContinue;
+  top.append(banner);workoutIdleBanner=banner;
+ }
+ if(workoutIdleBanner&&workoutIdleBanner.hidden===show)workoutIdleBanner.hidden=!show;
+}
+function workoutIdleContinue(){
+ const A=S.active;
+ if(!workoutIdleReady||S_RO||!A||workoutIdleDue(A)||!workoutIdleMatchesStored(A)){
+  workoutIdlePaint(false);toast('Открыта устаревшая копия тренировки. Обнови страницу, чтобы продолжить.');return;
+ }
+ const old=A.idle;
+ workoutIdleTouch(A);
+ if(!save()){A.idle=old;workoutIdleCheck()}
+}
+function workoutIdleTouch(A,effort=false){
+ if(!A||A!==S.active)return;
+ const at=Math.max(Date.now(),A.idle?.at||0),last=A.idle?.effortAt;
+ A.idle={at,effortAt:effort?at:last||0};
+ workoutIdlePaint(false);
+}
+function workoutIdleBox(box){
+ if(!box)return [0,0];
+ const rows=box.c||[],sets=box.n||[];
+ return [rows.filter(Boolean).length,sets.reduce((n,v,i)=>n+(rows[i]?0:(+v||0)),0)];
+}
+function workoutIdleMatchesStored(A){
+ // Another tab may have extended, finished or switched the session. Never auto-close over a newer local copy.
+ try{const raw=localStorage.getItem('gym');if(raw!==gymLocalCopy)return false;
+  const local=JSON.parse(raw||'null');
+  return !!(local&&local.ownerUid===S.ownerUid&&local.active?.id===A.id&&local.active.idle?.at===A.idle?.at);
+ }catch(e){return false}
+}
+function workoutIdleExpire(A){
+ if(!Array.isArray(A.items)||A.items.some(it=>!Array.isArray(it?.sets)))return false;
+ const items=A.items.filter(it=>it.sets.some(s=>s.done)).map(it=>({...it,sets:it.sets.filter(s=>s.done)}));
+ const [wu,ws]=workoutIdleBox(A.warm),[cd,cs]=workoutIdleBox(A.cool);
+ const hasWork=items.length>0||wu>0||cd>0||ws>0||cs>0;
+ const old=[S.workouts,S.tEnd,S.exHold];
+ if(hasWork&&!S.workouts.some(w=>w.id===A.id)&&!(S.deletedWorkouts||[]).includes(A.id)){
+  const W={...A,items,autoIncomplete:true,end:Math.max(A.start,A.idle.effortAt||0),
+   warmDone:wu,coolDone:cd,warmPartialSets:ws,coolPartialSets:cs};
+  // There is no reliable calorie/heart-rate summary for an abandoned session. Never count the idle tail.
+  ['idle','warm','cool','starterMode','hr','hrSamples','hrSource','kcal','kcalSource'].forEach(k=>delete W[k]);
+  S.workouts=S.workouts.concat(W);
+ }
+ S.active=null;S.tEnd=0;S.exHold=null;
+ if(!save()){[S.workouts,S.tEnd,S.exHold]=old;S.active=A;return false}
+ workoutIdlePaint(false);
+ clearInterval(durInt);stopTimer(false,false);wake();
+ if(typeof hr!=='undefined')try{hr.disconnect()}catch(e){}
+ if(view==='ex'||view==='today'){
+  const modal=$('#modal');if(modal)modal.classList.add('hidden');
+  if(typeof EXS!=='undefined')EXS=null;
+  go('today');
+ }else wclockTick();
+ if(!document.hidden)toast(hasWork?'Тренировка закрыта. Выполненное сохранено как неполная тренировка.':'Тренировка закрыта из-за бездействия. Сохранять было нечего.');
+ return true;
+}
+function workoutIdleCheck(){
+ if(!workoutIdleReady||S_RO)return false;
+ const A=S.active;
+ if(!A){workoutIdlePaint(false);return false}
+ const now=Date.now();
+ if(!(Number.isFinite(A.idle?.at)&&A.idle.at>0)){
+  // Pre-update sessions get a full hour on this device, without guessing when their last set was.
+  if(!workoutIdleMatchesStored(A))return false;
+  const old=A.idle;A.idle={at:now,effortAt:0};if(!save()){A.idle=old;return false}
+ }
+ const remain=WORKOUT_IDLE_MS-(now-A.idle.at);
+ if(remain<=0){
+  if(workoutIdleMatchesStored(A)&&workoutIdleExpire(A))return true;
+  // An expired/outdated screen must not offer Continue or save more data over a newer session.
+  workoutIdlePaint(false);return false;
+ }
+ workoutIdlePaint(!document.hidden&&remain<=WORKOUT_IDLE_WARN_MS&&workoutIdleMatchesStored(A));
+ return false;
+}
+setInterval(workoutIdleCheck,1000);
+if(typeof document!=='undefined'&&document.addEventListener){
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)workoutIdleCheck()});
+ // Close an expired session before a restored/late click or input can reset it, even if a timer tick has not run.
+ const guard=e=>{
+  if(!S.active)return;
+  const control=!!(e.target.closest?.('.workout-idle')||(view==='today'||view==='ex')&&e.target.closest?.('#app, #modal'));
+  const closed=workoutIdleCheck();
+  if(control&&(closed||workoutIdleReady&&!S_RO&&workoutIdleDue(S.active))){
+   e.preventDefault();e.stopImmediatePropagation();
+   if(!closed)toast('Не удалось закрыть тренировку. Открой приложение заново.');
+  }
+ };
+ document.addEventListener('click',guard,true);document.addEventListener('beforeinput',guard,true);
+}
+if(typeof addEventListener==='function'){addEventListener('pageshow',workoutIdleCheck);addEventListener('focus',workoutIdleCheck)}
 function render(){wclockTick();$('#nav').classList.toggle('hidden',!S.goal);if(!S.goal&&!['preview','catalog','quiz','science'].includes(view)){view='catalog';return catalog()}
  if(view==='preview')return renderPreview();if(S.active&&view==='today')return workoutView();if(view==='tpl'&&typeof tplView==='function')return tplView();({today,program,progress,history,more,science,library,nutrition:()=>nutrition(),quiz,catalog,body}[view])()}
 let ob={goal:'mass'};
@@ -545,12 +649,12 @@ function swapActiveItem(A,idx,nid){const it=A&&A.items&&A.items[idx];if(!it||!ni
  if(!left){toast('Упражнение уже выполнено — замена не нужна');return'done'}
  const n={exId:nid,ns:left,rest:it.rest,min:it.min,max:it.max,swFrom:it.exId,sets:Array.from({length:left},(_,j)=>fill({w:'',r:it.max,done:false},j))};
  if(it.sec)n.sec=it.sec;it.sets=done;it.swStop=1;A.items.splice(idx+1,0,n);return'split'}
-function lastSets(exId,beforeId){for(let i=S.workouts.length-1;i>=0;i--){const w=S.workouts[i];if(w.id===beforeId)continue;const it=w.items.find(x=>x.exId===exId);if(it&&it.sets.some(s=>s.done))return it.sets.filter(s=>s.done)}return null}
+function lastSets(exId,beforeId){for(let i=S.workouts.length-1;i>=0;i--){const w=S.workouts[i];if(w.id===beforeId||w.autoIncomplete)continue;const it=w.items.find(x=>x.exId===exId);if(it&&it.sets.some(s=>s.done))return it.sets.filter(s=>s.done)}return null}
 function hint(item){const l=lastSets(item.exId);if(!l||isCardio(item.exId))return'';
  if(l.length>=item.sets&&l.every(s=>s.r>=item.max))return`<div class="pr" style="font-size:13px">⬆ В прошлый раз все подходы на ${esc(item.max)}+ — добавь вес (+2,5 кг)</div>`;return''}
 // D-238: «Тренировки» tab = next/current workout card + every program workout by week (✓ done). One list for the plain and block programs.
 function dayDone(i){const p=S.program[i];if(!p)return false;if(typeof blockActive==='function'&&blockActive())return i<(S.block.next|0);
- return (S.workouts||[]).some(w=>w.dayIdx===i&&w.dayName===p.name&&Date.now()-w.start<7*864e5)}
+ return (S.workouts||[]).some(w=>!w.autoIncomplete&&w.dayIdx===i&&w.dayName===p.name&&Date.now()-w.start<7*864e5)}
 function dayDue(){if(!S.program||!S.program.length)return 0;if(typeof blockActive==='function'&&blockActive())return Math.min(S.block.next|0,S.program.length-1);const n=S.program.length;return(((S.next||0)%n)+n)%n}
 function dayRowLabel(p,i){const d=typeof eqAdaptDay==='function'?eqAdaptDay(p):p;const mins=typeof dayMin==='function'?dayMin(d):0;return esc(workoutLabel(p,i))+(mins?` · ≈ ${mins} мин`:'')}
 function dayStartHTML(due){const skip=typeof blockActive==='function'&&blockActive()?`<button class="full" id="blk-skip" style="margin:0 0 12px">Пропустить тренировку</button>`:'';return`<button class="pri full wstart" id="start" style="margin:8px 0 12px">▶ Начать тренировку</button>${skip}`}
@@ -575,11 +679,12 @@ function renderTodayScreen(pick){$('#title').textContent='Тренировки';
 function today(sel){if(!S.program||!S.program.length){$('#title').textContent='Тренировки';return catalog()}return renderTodayScreen(sel)}
 function startW(i){const src=S.program[i],d=typeof blockNoBarSavedDay==='function'?blockNoBarSavedDay(src):src;const tw=!!(d.wu&&typeof wuRows==='function');S.active={id:'w'+Date.now(),start:Date.now(),dayIdx:i,dayName:d.name,n:dayNum(d,i),blk:typeof blockActive==='function'&&blockActive()?S.block.id:undefined,notes:'',warm:tw?{t:1,wu:d.wu,c:wuRows(d.wu).map(()=>false)}:(()=>{const P=warmPlan(d,S.prof);return{P,c:warmItems(P).map(()=>false)}})(),cool:d.cd&&typeof cdRows==='function'?{cd:d.cd,c:cdRows(d.cd).map(()=>false)}:null,
  items:d.items.map(it=>{const l=S.autoW!==false?lastSets(it.exId):null;return{exId:it.exId,ns:it.sets,rest:it.rest,min:it.min,max:it.max,sec:it.sec?1:0,sets:Array.from({length:it.sets},(_,k)=>{const p=l&&(l[k]||l[l.length-1]);return{w:p?p.w:'',r:p?p.r:it.max,pf:!!p,done:false}})}})};
+ workoutIdleTouch(S.active);
  const mode=S.block&&starterHomeMode(S.active.blk,S.block.starterMode);if(mode)S.active.starterMode=mode;
  save();go('today')}
 let durInt;
 // D-235: one place that marks a set done (workout list ✓ and the exercise screen «+»): auto-weight carry-over, PR check, rest timer.
-function setDone(it,k){const s=it.sets[k];s.done=true;s.pf=false;if(s.w==='')s.w=0;if(s.r==='')s.r=0;if(S.autoW!==false&&!isCardio(it.exId))it.sets.slice(k+1).forEach(n=>{if(!n.done&&(n.pf||n.w==='')){n.w=s.w;n.pf=true}});checkPR(it.exId,s);if(it.rest&&!isCardio(it.exId))startTimer(S.restOverride||it.rest);else if(pendingFan)playFanfareOnly();pendingFan=false}
+function setDone(it,k){const s=it.sets[k];workoutIdleTouch(S.active,true);s.done=true;s.pf=false;if(s.w==='')s.w=0;if(s.r==='')s.r=0;if(S.autoW!==false&&!isCardio(it.exId))it.sets.slice(k+1).forEach(n=>{if(!n.done&&(n.pf||n.w==='')){n.w=s.w;n.pf=true}});checkPR(it.exId,s);if(it.rest&&!isCardio(it.exId))startTimer(S.restOverride||it.rest);else if(pendingFan)playFanfareOnly();pendingFan=false}
 // D-286: keep already-painted MoveKit poster nodes across a full workout re-render (add/remove set, swap).
 // D-289: reuse ONLY list thumbnails (span.athumb.mkposter, not .mkwide) into a slot of exactly the same
 // kind and classes, and only when the old node really holds a painted <img>. Before, any painted
@@ -666,24 +771,24 @@ function workoutView(){const A=S.active;$('#title').textContent=historyLabel(A);
  <button class="danger full" id="cancel" style="margin:16px 0">Отменить тренировку</button>`;
  });
  const tick=()=>{const e=$('#dur');if(e)e.textContent=fmtT(Math.floor((Date.now()-A.start)/1000));if(typeof healthTick==='function')healthTick()};tick();clearInterval(durInt);durInt=setInterval(tick,1000);if(typeof healthBind==='function')healthBind();
- app.querySelectorAll('input[data-f]').forEach(inp=>inp.oninput=()=>{const s=A.items[inp.dataset.i].sets[inp.dataset.k];s[inp.dataset.f]=inp.value===''?'':+inp.value;if(s.pf){s.pf=false;inp.closest('.set').classList.remove('pf')}save()});
- app.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>{const[i,k]=b.dataset.done.split(',').map(Number),it=A.items[i],s=it.sets[k];if(!s.done)setDone(it,k);else{s.done=false;delete s.pr;delete s.prInfo}save();patchSets(i)});
- app.querySelectorAll('[data-wu]').forEach(b=>b.onclick=()=>{const k=+b.dataset.wu;A.warm.c[k]=!A.warm.c[k];save();patchWuCd('wu',k)});
- app.querySelectorAll('[data-cd]').forEach(b=>b.onclick=()=>{const k=+b.dataset.cd;A.cool.c[k]=!A.cool.c[k];save();patchWuCd('cd',k)});
- app.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const it=A.items[b.dataset.add],l=it.sets[it.sets.length-1]||{w:'',r:''};it.sets.push(S.autoW!==false?{w:l.w,r:l.r,pf:l.w!=='',done:false}:{w:'',r:l.r,done:false});save();workoutView()});
- app.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{A.items[b.dataset.del].sets.pop();save();workoutView()});
- app.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{if(confirm('Убрать упражнение?')){A.items.splice(b.dataset.rm,1);save();workoutView()}});
- app.querySelectorAll('[data-ws]').forEach(b=>b.onclick=()=>{const it=A.items[b.dataset.ws];starterSwapModal(it.exId,starterSessionContext(A),id=>{swapActiveItem(A,+b.dataset.ws,id);save();workoutView()})});
- $('#notes').oninput=e=>{A.notes=e.target.value;save()};
- const add=$('#addex');if(add)add.onclick=()=>pickEx(id=>{const p=prmMe().a;A.items.push({exId:id,ns:3,rest:p[3],min:p[1],max:p[2],sets:[0,0,0].map(()=>({w:'',r:p[2],done:false})),limAck:typeof lgAckOf==='function'?lgAckOf(id):undefined});save();workoutView()});
- $('#cancel').onclick=()=>{if(confirm('Отменить тренировку без сохранения?')){S.active=null;if(typeof hr!=='undefined')try{hr.disconnect()}catch(e){}save();stopTimer();clearInterval(durInt);go('today')}};
+ app.querySelectorAll('input[data-f]').forEach(inp=>inp.oninput=()=>{const s=A.items[inp.dataset.i].sets[inp.dataset.k],v=inp.value===''?'':+inp.value;if(s[inp.dataset.f]===v)return;workoutIdleTouch(A);s[inp.dataset.f]=v;if(s.pf){s.pf=false;inp.closest('.set').classList.remove('pf')}save()});
+ app.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>{const[i,k]=b.dataset.done.split(',').map(Number),it=A.items[i],s=it.sets[k];if(!s.done)setDone(it,k);else{workoutIdleTouch(A);s.done=false;delete s.pr;delete s.prInfo}save();patchSets(i)});
+ app.querySelectorAll('[data-wu]').forEach(b=>b.onclick=()=>{const k=+b.dataset.wu;A.warm.c[k]=!A.warm.c[k];if(A.warm.n&&!A.warm.c[k])A.warm.n[k]=0;workoutIdleTouch(A,A.warm.c[k]);save();patchWuCd('wu',k)});
+ app.querySelectorAll('[data-cd]').forEach(b=>b.onclick=()=>{const k=+b.dataset.cd;A.cool.c[k]=!A.cool.c[k];if(A.cool.n&&!A.cool.c[k])A.cool.n[k]=0;workoutIdleTouch(A,A.cool.c[k]);save();patchWuCd('cd',k)});
+ app.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const it=A.items[b.dataset.add],l=it.sets[it.sets.length-1]||{w:'',r:''};it.sets.push(S.autoW!==false?{w:l.w,r:l.r,pf:l.w!=='',done:false}:{w:'',r:l.r,done:false});workoutIdleTouch(A);save();workoutView()});
+ app.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(A.items[b.dataset.del].sets.pop())workoutIdleTouch(A);save();workoutView()});
+ app.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{if(confirm('Убрать упражнение?')){A.items.splice(b.dataset.rm,1);workoutIdleTouch(A);save();workoutView()}});
+ app.querySelectorAll('[data-ws]').forEach(b=>b.onclick=()=>{const it=A.items[b.dataset.ws];starterSwapModal(it.exId,starterSessionContext(A),id=>{if(['replace','split'].includes(swapActiveItem(A,+b.dataset.ws,id)))workoutIdleTouch(A);save();workoutView()})});
+ $('#notes').oninput=e=>{if(A.notes===e.target.value)return;A.notes=e.target.value;workoutIdleTouch(A);save()};
+ const add=$('#addex');if(add)add.onclick=()=>pickEx(id=>{const p=prmMe().a;A.items.push({exId:id,ns:3,rest:p[3],min:p[1],max:p[2],sets:[0,0,0].map(()=>({w:'',r:p[2],done:false})),limAck:typeof lgAckOf==='function'?lgAckOf(id):undefined});workoutIdleTouch(A);save();workoutView()});
+ $('#cancel').onclick=()=>{if(confirm('Отменить тренировку без сохранения?')){S.active=null;workoutIdlePaint(false);if(typeof hr!=='undefined')try{hr.disconnect()}catch(e){}save();stopTimer();clearInterval(durInt);go('today')}};
  // D-259 (Eduards: «Завершить тренировку в конце должна быть.»): bottom button runs the same (wrapped) handler as the top «Завершить».
  $('#fin2').onclick=()=>{const f=$('#fin');if(f&&f.onclick)f.onclick()};
  $('#fin').onclick=()=>{const doneItems=A.items.filter(it=>it.sets.some(s=>s.done)).map(it=>({...it,sets:it.sets.filter(s=>s.done)}));
   if(!doneItems.length&&!confirm('Нет выполненных подходов. Всё равно сохранить?'))return;
   const snap=typeof healthSnap==='function'?healthSnap(A):null;A.end=snap?snap.end:Date.now();if(A.warm)A.warmDone=A.warm.c.filter(Boolean).length;delete A.warm;if(A.cool){A.coolDone=A.cool.c.filter(Boolean).length;delete A.cool}A.items=doneItems;
   if(snap&&typeof applyHealthFields==='function')applyHealthFields(A,summarizeHealth(snap,typeof healthProfile==='function'?healthProfile():{}));
-  delete A.hrSamples;delete A.starterMode;S.workouts.push(A);S.next=(A.dayIdx+1)%S.program.length;if(typeof blockOnFinished==='function')blockOnFinished(A);S.active=null;if(typeof hr!=='undefined')try{hr.disconnect()}catch(e){}save();if(typeof mzOnWorkoutFinished==='function')mzOnWorkoutFinished(A);stopTimer();clearInterval(durInt);toast('Тренировка сохранена 💪');go('history');if(typeof showWorkoutSummary==='function')showWorkoutSummary(A);else prSummary(A)}}
+  delete A.hrSamples;delete A.starterMode;delete A.idle;workoutIdlePaint(false);S.workouts.push(A);S.next=(A.dayIdx+1)%S.program.length;if(typeof blockOnFinished==='function')blockOnFinished(A);S.active=null;if(typeof hr!=='undefined')try{hr.disconnect()}catch(e){}save();if(typeof mzOnWorkoutFinished==='function')mzOnWorkoutFinished(A);stopTimer();clearInterval(durInt);toast('Тренировка сохранена 💪');go('history');if(typeof showWorkoutSummary==='function')showWorkoutSummary(A);else prSummary(A)}}
 function prNotes(A){const L=[];(A&&A.items||[]).forEach(it=>(it.sets||[]).forEach(s=>{if(s&&s.pr&&s.prInfo)L.push([exBy(it.exId).name,s.prInfo])}));
  const seen=new Set(),out=[];L.forEach(p=>{const k=p[0]+'\0'+(p[1].t||'');if(seen.has(k))return;seen.add(k);out.push(p)});return out}
 function prNotesHTML(L){if(!L||!L.length)return'';const t=L.length===1?'🏆 Новый рекорд':'🏆 Новые рекорды';
@@ -722,10 +827,10 @@ function clampRest(v){v=+v;if(!Number.isFinite(v)||v<5)return 0;v=Math.round(v/5
 // D6 (v152 QA): while the rest timer bar is shown the page gets extra bottom space, so «Отменить тренировку» can scroll above it.
 function tmrPad(on){try{const b=document.body;if(b&&b.classList)b.classList.toggle('tmr',!!on)}catch(_){}}
 function startTimer(sec){sec=clampRest(sec);if(!(sec>0))return;armAudio(sec);tEnd=Date.now()+sec*1000;S.tEnd=tEnd;save();lastWarn=-1;$('#timer').classList.remove('hidden');tmrPad(1);clearInterval(tInt);tInt=setInterval(tt,200);tt();typeof NTF!=='undefined'&&NTF.restStart(tEnd)}
-function tt(){const l=Math.ceil((tEnd-Date.now())/1000);$('#tval').textContent=fmtT(Math.max(0,l));
+function tt(){if(workoutIdleDue(S.active))return;const l=Math.ceil((tEnd-Date.now())/1000);$('#tval').textContent=fmtT(Math.max(0,l));
  if(l<=3&&l>=1&&l!==lastWarn){lastWarn=l;}
  if(l<=0){const c=taCovers();stopTimer(true);if(c){navigator.vibrate&&navigator.vibrate([400,150,400,150,400]);toast('⏰ Отдых окончен — следующий подход!')}else endSignal()}}
-function stopTimer(keep){if(!keep){TA&&TA.pause();taEndAt=0}if(typeof NTF!=='undefined'&&(!keep||!document.hidden))NTF.restCancel();clearInterval(tInt);tEnd=0;S.tEnd=0;save();$('#timer').classList.add('hidden');tmrPad(0)}
+function stopTimer(keep,persist=true){if(!keep){TA&&TA.pause();taEndAt=0}if(typeof NTF!=='undefined'&&(!keep||!document.hidden))NTF.restCancel();clearInterval(tInt);tEnd=0;S.tEnd=0;if(persist)save();$('#timer').classList.add('hidden');tmrPad(0)}
 // D-288: no skip/stop button. Rest ends on its own (tt → stopTimer) or is restarted by startTimer when the next set is logged.
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(tEnd)tt();wake()});
 // iOS web apps must not request exclusive audio focus (also on return to a running workout).
@@ -752,7 +857,7 @@ function armAudio(sec,fan,noEnd){if(workoutAudioSuppressed)return;fan=fan===unde
  const p=TA.play();window.__taLast='pending';p&&p.then(()=>window.__taLast='ok').catch(err=>{window.__taLast=err.name;taEndAt=0})}
 const taCovers=()=>TA&&taEndAt&&!TA.paused&&Math.abs(taEndAt-tEnd)<1500;
 // восстановление таймера после перезагрузки
-setTimeout(()=>{if(S.tEnd&&S.active){tEnd=S.tEnd;if(tEnd>Date.now()){$('#timer').classList.remove('hidden');tmrPad(1);tInt=setInterval(tt,200)}else{S.tEnd=0;save();toast('⏰ Отдых окончен')}}},0);
+setTimeout(()=>{if(S.tEnd&&S.active&&!workoutIdleDue(S.active)){tEnd=S.tEnd;if(tEnd>Date.now()){$('#timer').classList.remove('hidden');tmrPad(1);tInt=setInterval(tt,200)}else{S.tEnd=0;save();toast('⏰ Отдых окончен')}}},0);
 // Не гасить экран во время тренировки
 let wl=null;async function wake(){try{if(S.active&&S.wake!==false&&'wakeLock'in navigator&&!wl&&!document.hidden){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}if((!S.active||S.wake===false)&&wl){wl.release();wl=null}}catch(e){}}
 setInterval(wake,3000);
@@ -833,19 +938,22 @@ function chart(c,data){const dpr=devicePixelRatio||1,W=c.clientWidth,H=c.clientH
  x.fillStyle=cssVar('--acc');data.forEach((d,i)=>{x.beginPath();x.arc(X(i),Y(d[1]),4,0,7);x.fill()});x.fillStyle=cssVar('--mut');
  [0,data.length-1].forEach(i=>{const dt=new Date(data[i][0]);x.fillText(dt.getDate()+'.'+(dt.getMonth()+1),Math.min(X(i)-10,W-40),H-6)})}
 // ---------- История
+function historyIncompleteHTML(w){return w.autoIncomplete?'<span class="badge">Неполная тренировка</span> ':''}
+function historyDuration(w){return w.autoIncomplete&&!(w.end>w.start)?'Время не определено':fmtT(Math.round(((w.end||w.start)-w.start)/60000))+' ч'}
 let calM=new Date();calM.setDate(1);
 function history(){$('#title').textContent='История';const y=calM.getFullYear(),m=calM.getMonth(),first=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate();
  const byDay={};S.workouts.forEach(w=>{const d=new Date(w.start);if(d.getFullYear()===y&&d.getMonth()===m)(byDay[d.getDate()]=byDay[d.getDate()]||[]).push(w)});
  app.innerHTML=`<div class="card"><div class="row"><button class="sm" id="pm">‹</button><b class="grow" style="text-align:center">${calM.toLocaleDateString(LOC,{month:'long',year:'numeric'})}</b><button class="sm" id="nm">›</button></div>
  <div class="cal" style="margin-top:10px">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<div class="h">${d}</div>`).join('')}${'<div></div>'.repeat(first)}${Array.from({length:n},(_,i)=>`<div class="${byDay[i+1]?'has':''}" data-day="${i+1}">${i+1}</div>`).join('')}</div></div>
- <h2>Все тренировки (${S.workouts.length})</h2>${S.workouts.slice().reverse().map(w=>`<button class="full card" style="text-align:left;height:auto;padding:12px" data-w="${esc(w.id)}"><b>${esc(historyLabel(w))}</b><br><span class="mut">${new Date(w.start).toLocaleDateString(LOC,{day:'numeric',month:'long',weekday:'short'})} · ${fmtT(Math.round(((w.end||w.start)-w.start)/60000))} ч · ${w.items.length} упр.${typeof historyKcalText==='function'?historyKcalText(w):''}</span></button>`).join('')||'<p class="mut">Пока пусто.</p>'}`;
+ <h2>Все тренировки (${S.workouts.length})</h2>${S.workouts.slice().reverse().map(w=>`<button class="full card" style="text-align:left;height:auto;padding:12px" data-w="${esc(w.id)}"><b>${esc(historyLabel(w))}</b><br>${historyIncompleteHTML(w)}<span class="mut">${new Date(w.start).toLocaleDateString(LOC,{day:'numeric',month:'long',weekday:'short'})} · ${historyDuration(w)} · ${w.items.length} упр.${typeof historyKcalText==='function'?historyKcalText(w):''}</span></button>`).join('')||'<p class="mut">Пока пусто.</p>'}`;
  $('#pm').onclick=()=>{calM.setMonth(m-1);history()};$('#nm').onclick=()=>{calM.setMonth(m+1);history()};
  app.querySelectorAll('[data-day]').forEach(d=>byDay[d.dataset.day]&&(d.onclick=()=>showW(byDay[d.dataset.day][0].id)));
  app.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>showW(b.dataset.w))}
 function showW(id){const w=S.workouts.find(x=>x.id===id),m=$('#modal');m.classList.remove('hidden');
  m.innerHTML=`<div class="sheet"><div class="row"><h2 class="grow" style="margin:0">${esc(historyLabel(w))}</h2><button id="mc">✕</button></div>
- <p class="mut">${new Date(w.start).toLocaleString(LOC)} · длительность ${fmtT(Math.round(((w.end||w.start)-w.start)/60000))} ч</p>
- ${typeof healthDetailHTML==='function'?healthDetailHTML(w):''}
+ <p class="mut">${historyIncompleteHTML(w)}${new Date(w.start).toLocaleString(LOC)} · ${w.autoIncomplete?'':'длительность '}${historyDuration(w)}</p>
+ ${w.autoIncomplete?[['Разминка',w.warmDone,w.warmPartialSets],['Заминка',w.coolDone,w.coolPartialSets]].filter(r=>r[1]||r[2]).map(r=>`<p class="mut">${r[0]} · <span>Упражнений выполнено</span>: ${r[1]||0}${r[2]?` · <span>Подходы в незавершённых упражнениях</span>: ${r[2]}`:''}</p>`).join(''):''}
+ ${!w.autoIncomplete&&typeof healthDetailHTML==='function'?healthDetailHTML(w):''}
  ${w.items.map(it=>`<div class="card"><b>${esc(exBy(it.exId).name)}</b><br>${it.sets.map(s=>`<span class="badge ${s.pr?'pr':''}">${s.pr?'🏆 ':''}${esc(s.w)} × ${esc(s.r)}</span>`).join('')}</div>`).join('')}
  ${w.notes?`<div class="card"><b>Заметки</b><br>${esc(w.notes)}</div>`:''}<button class="danger full" id="wdel">Удалить тренировку</button></div>`;
  $('#mc').onclick=()=>m.classList.add('hidden');$('#wdel').onclick=()=>{if(confirm('Удалить?')){S.workouts=S.workouts.filter(x=>x.id!==id);S.deletedWorkouts=(S.deletedWorkouts||[]).concat(id);save();m.classList.add('hidden');history()}}}
@@ -926,7 +1034,7 @@ function histWrite(list,owner){if(S_RO||typeof indexedDB==='undefined')return Pr
  return idb.histSwap(histWriteFn(list,own,S.deletedWorkouts,res)).then(()=>{try{localStorage.setItem(HIST_IDB_KEY,'1')}catch(e){}
   if(res.quarantine)histQCache=res.quarantine;
   // the device owner's own records came back from the quarantine → show them now and keep the device copy in step
-  if(res.restored&&own===histOwnerNow()){S.workouts=mergeHist(res.list,histList(),S.deletedWorkouts);try{if(!S_RO)localStorage.setItem('gym',JSON.stringify(S))}catch(e){}}
+  if(res.restored&&own===histOwnerNow()){S.workouts=mergeHist(res.list,histList(),S.deletedWorkouts);try{if(!S_RO)writeGymLocal(S)}catch(e){}}
   return true})}
 function saveHistory(){if(S_RO||typeof indexedDB==='undefined')return;
  const gen=idb.gen();
@@ -944,7 +1052,7 @@ function histQuarantineRestore(key){
  if((key==='legacy'||key==='guest')&&typeof confirm==='function'&&!confirm('Вернуть в историю '+(b.workouts||[]).length+' тренировок, которые нашлись на этом устройстве без подтверждённого владельца? Делай это, только если это твои тренировки.'))return false;
  S.workouts=mergeHist(b.workouts,histList(),S.deletedWorkouts);
  histQCache=histQCache.filter(x=>x!==b);
- try{localStorage.setItem('gym',JSON.stringify(S))}catch(e){}
+ try{writeGymLocal(S)}catch(e){}
  if(!S_RO&&typeof indexedDB!=='undefined')idb.histSwap((l0,o0,q0)=>({list:histList(),owner:histOwnerNow(),quarantine:(Array.isArray(q0)?q0:[]).filter(x=>x&&x.owner!==key)})).catch(()=>{});
  return true}
 // Union of IDB + localStorage(+in-memory) history by workout id; tombstones in S.deletedWorkouts (same list sync uses) win;
@@ -984,7 +1092,7 @@ async function migrateHistory(){
   if(idb.gen()!==gen)return{ok:false,fallback:'cleared'};
   S.workouts=merged;histQCache=Q;
   try{localStorage.setItem(HIST_IDB_KEY,'1')}catch(e){}
-  try{if(!S_RO)localStorage.setItem('gym',JSON.stringify(S))}catch(e){}
+  try{if(!S_RO)writeGymLocal(S)}catch(e){}
   // all-or-nothing: workouts + owner + quarantine in one transaction
   if(!S_RO)try{await idb.histPut(merged,histOwnerNow(),Q)}catch(e){}
   return{ok:true,source:src};
@@ -1162,7 +1270,7 @@ function cleanImport(d){
   const devDemo=(typeof prev.demoStart==='number'&&isFinite(prev.demoStart)&&prev.demoStart>0)?prev.demoStart:0;
   if(devDemo&&fileDemo)d.demoStart=Math.min(devDemo,fileDemo);else if(devDemo)d.demoStart=devDemo;else if(fileDemo)d.demoStart=fileDemo;
   if(typeof mzSignedIn==='function'&&mzSignedIn()){d.replacePending=Date.now();if(hadBody)d.replaceBody=1} // QA-02
-  try{localStorage.setItem('gym',JSON.stringify(d))}catch(_){alert('Не удалось сохранить данные из файла: память устройства заполнена. Текущие данные не изменены.');return} // QA-12
+  try{writeGymLocal(d)}catch(_){alert('Не удалось сохранить данные из файла: память устройства заполнена. Текущие данные не изменены.');return} // QA-12
   if(prev.active&&typeof stopTimer==='function'){try{stopTimer()}catch(_){}}
   S=d;
   try{ // QA-08: только используемые фото; ключ и формат проверяются
@@ -1226,7 +1334,7 @@ function science(fromOb){$('#title').textContent='Научная основа';c
  $('#back').onclick=()=>{window._sg=null;if(!S.goal)onboarding();else go('more')}}
 if('serviceWorker'in navigator){const had=!!navigator.serviceWorker.controller;let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!rl){rl=true;location.reload()}});navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{})}
 document.addEventListener('DOMContentLoaded',()=>{
- const start=()=>{go('today');
+ const start=()=>{workoutIdleReady=true;workoutIdleCheck();go('today');
   if(S_BROKEN)setTimeout(()=>alert(S_RO?'Сохранённые данные повреждены и не читаются. Приложение открыто без записи, чтобы их не затереть. Освободи место в браузере и перезапусти.':'Сохранённые данные были повреждены и не прочитались. Их копия сохранена на устройстве (gym_broken). Восстанови данные из резервной копии или войди в аккаунт.'),300)};
  Promise.resolve(typeof histReady!=='undefined'?histReady:null).catch(()=>{})
   .then(()=>typeof preloadSavedBlock==='function'&&S&&S.block?preloadSavedBlock(S.block.id):null)

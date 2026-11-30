@@ -115,12 +115,12 @@ function diaryWarmCool(items){const P=warmPlan({items:items||[]},S.prof||{});
  return{warm:{P,c:warmItems(P).map(()=>false)},cool:typeof cdRows==='function'?{cd,c:cdRows(cd).map(()=>false)}:null}}
 function isDiaryWorkout(A){return!!(A&&(A.dayName==='Своя тренировка'||A.fromTemplate))}
 function refreshDiaryWarmCool(A){if(!isDiaryWorkout(A))return;
- const started=(A.warm&&A.warm.c&&A.warm.c.some(Boolean))||(A.cool&&A.cool.c&&A.cool.c.some(Boolean));
+ const started=[A.warm,A.cool].some(b=>b&&(b.c?.some(Boolean)||b.n?.some(Boolean)));
  if(started&&A.warm&&A.cool)return;const wc=diaryWarmCool(A.items);A.warm=wc.warm;A.cool=wc.cool}
 function premStartFree(){if(S.active)return go('today');const n=(S.program&&S.program.length)||0;
  // dayIdx = the day before the planned one, so finishing keeps S.next where it was
  const wc=diaryWarmCool([]);
- S.active={id:'w'+Date.now(),start:Date.now(),dayIdx:n?((S.next||0)%n+n-1)%n:0,dayName:'Своя тренировка',notes:'',warm:wc.warm,cool:wc.cool,items:[]};save();go('today')}
+ S.active={id:'w'+Date.now(),start:Date.now(),dayIdx:n?((S.next||0)%n+n-1)%n:0,dayName:'Своя тренировка',notes:'',warm:wc.warm,cool:wc.cool,items:[]};if(typeof workoutIdleTouch==='function')workoutIdleTouch(S.active);save();go('today')}
 function premFreeToday(){$('#title').textContent='Тренировки';
  app.innerHTML=`<div class="card"><h2 style="margin-top:0">📓 Мой дневник</h2><p class="mut">Записывай свои тренировки бесплатно: выбери упражнения из списка и вводи подходы — прошлый вес и повторы подставятся сами.</p><button class="pri full" id="fstart">▶ Начать свою тренировку</button></div>
  <div class="card"><b>📋 ${esc(S.progName||'Моя программа')}</b><p class="mut" style="margin:4px 0 8px">Программа тренера, авто-вес и видео техники — по подписке. Разминка и заминка — бесплатно в каждой тренировке. Последнюю программу можно посмотреть здесь.</p>${S.program&&S.program.length?'<button class="full sm" id="fprog" style="margin-bottom:8px">📋 Посмотреть программу</button>':''}<button class="full sm" data-pw="Программа тренера по анкете — по подписке">🔒 Подробнее о подписке</button></div>`;
@@ -166,7 +166,7 @@ function startTemplate(id){if(S.active){go('today');return S.active}if(typeof ca
   return{exId:it.exId,ns:sets,rest:it.rest,min:it.min,max:it.max,sec:it.sec?1:0,sets:Array.from({length:sets},(_,k)=>{const p=l&&(l[k]||l[l.length-1]);return{w:p?p.w:'',r:p?p.r:it.max,pf:!!p,done:false}})}});
  const wc=typeof diaryWarmCool==='function'?diaryWarmCool(items):{warm:null,cool:null};
  S.active={id:'w'+Date.now(),start:Date.now(),dayIdx:n?((S.next||0)%n+n-1)%n:0,dayName:t.name||'Своя тренировка',fromTemplate:t.id,notes:'',warm:wc.warm,cool:wc.cool,items};
- if(typeof save==='function')save();go('today');return S.active}
+ if(typeof workoutIdleTouch==='function')workoutIdleTouch(S.active);if(typeof save==='function')save();go('today');return S.active}
 function tplCountText(t){const n=(t&&t.items&&t.items.length)||0;return n+' упражн.'}
 function tplUiEnabled(){return false}
 function tplBarHTML(){if(!tplUiEnabled())return'';if(typeof can==='function'&&!can('templates'))return'';

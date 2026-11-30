@@ -50,12 +50,13 @@ let exHoldLive=null;
 function exHoldDisownAudio(){exHoldLive=null}
 document.addEventListener('visibilitychange',exHoldDisownAudio);
 if(typeof addEventListener==='function')addEventListener('pageshow',exHoldDisownAudio);
-function exHoldTick(){const h=S.exHold;if(h&&!h.paused&&h.endAt&&!h.done&&exHoldLeft(h)<=0){
+function exHoldTick(){if(workoutIdleDue(S.active))return;const h=S.exHold;if(h&&!h.paused&&h.endAt&&!h.done&&exHoldLeft(h)<=0){
  const foreground=!document.hidden&&exHoldLive===h;
  const quiet=typeof iosWebAudio!=='undefined'&&iosWebAudio&&!foreground;
  exHoldLive=null;h.done=true;h.endAt=0;h.left=0;if(typeof save==='function')save();
  if(quiet&&typeof withoutWorkoutAudio==='function')withoutWorkoutAudio(()=>exHoldFinish(h,foreground));else exHoldFinish(h,foreground);return}exHoldPaint()}
 function exHoldToggle(){if(!S.active)exStart();const e=EXS&&exList()[EXS.pos];if(!e)return;const sec=exHoldSec(e);if(!sec)return;
+ workoutIdleTouch(S.active);
  let h=S.exHold;if(!h||h.key!==exHkey(e)||h.done){S.exHold={key:exHkey(e),src:e.src,i:e.i,dur:sec,endAt:Date.now()+sec*1000,paused:false,left:sec,done:false};exHoldLive=S.exHold;if(typeof save==='function')save();if(typeof armAudio==='function')armAudio(sec);exHoldPaint();return}
  if(!h.paused){h.left=exHoldLeft(h);h.paused=true;h.endAt=0;if(typeof save==='function')save();if(typeof TA!=='undefined'&&TA)TA.pause();if(typeof taEndAt!=='undefined')taEndAt=0;exHoldPaint();return}
  h.paused=false;h.endAt=Date.now()+Math.max(1,h.left||0)*1000;exHoldLive=h;if(typeof save==='function')save();if(typeof armAudio==='function')armAudio(h.left);exHoldPaint()}
@@ -177,7 +178,7 @@ function exLog(allowAdvance=true){const num=v=>v===''?'':+String(v).replace(',',
     const n=+it.ns;
     advance=Number.isInteger(n)&&n>0&&k<n&&it.sets.length>=n&&it.sets.slice(0,n).every(set=>set.done);
   }
- }else{const box=e.src==='w'?A.warm:A.cool;if(!box)return;const inf=exInfo(e);box.n=box.n||[];box.n[e.i]=(box.n[e.i]||0)+1;if(box.n[e.i]>=inf.plan)box.c[e.i]=true;startTimer(inf.rest)}
+ }else{const box=e.src==='w'?A.warm:A.cool;if(!box)return;const inf=exInfo(e);box.n=box.n||[];box.n[e.i]=(box.n[e.i]||0)+1;if(box.n[e.i]>=inf.plan)box.c[e.i]=true;workoutIdleTouch(A,true);startTimer(inf.rest)}
  const saved=save();
  // A saved prescription shows the next page before moving; rest and manual Finish stay independent.
  exView();if(saved&&advance&&allowAdvance)exQueueAdvance()}
@@ -205,9 +206,9 @@ function exView(){exCancelAdvance();exStop();const L=exList();if(!EXS||!L.length
  $('#exback').onclick=()=>exLeave(false);const g=$('#exgo');if(g)g.onclick=exStart;
  const finish=$('#exfinish');if(finish)finish.onclick=()=>exLeave(true);
  $('#exadd').onclick=()=>exLog();const hb=$('#exhold');if(hb)hb.onclick=exHoldToggle;const ri=$('#exrwi');if(ri)ri.onclick=()=>toast('Вес — из авто-веса программы и твоих прошлых подходов');const rb=$('#exrest');if(rb)rb.onclick=()=>{if(inf.rest)startTimer(inf.rest)};
- const cm=$('#excm');if(cm)cm.onclick=()=>{const t=prompt('Комментарий к подходу',draft.cm||'');if(t!=null){draft.cm=String(t).trim();exView()}};
- const w=$('#exw'),r=$('#exr');if(w)w.oninput=()=>{draft.w=w.value};if(r)r.oninput=()=>{draft.r=r.value};
- const sw=$('#exsw');if(sw)sw.onclick=()=>starterSwapModal(id,starterSessionContext(A),nid=>{if(A){swapActiveItem(A,e.i,nid)}else{const{sel}=exDay();const pi=S.program[sel]&&S.program[sel].items[e.i];if(pi)pi.exId=nid}save();exView()});
+ const cm=$('#excm');if(cm)cm.onclick=()=>{const t=prompt('Комментарий к подходу',draft.cm||'');if(t!=null){const v=String(t).trim();if(v!==(draft.cm||'')){draft.cm=v;if(A){workoutIdleTouch(A);save()}}exView()}};
+ const field=(key,el)=>{if(el)el.oninput=()=>{if(String(draft[key]??nx[key]??'')===el.value)return;draft[key]=el.value;if(A){workoutIdleTouch(A);save()}}};field('w',$('#exw'));field('r',$('#exr'));
+ const sw=$('#exsw');if(sw)sw.onclick=()=>starterSwapModal(id,starterSessionContext(A),nid=>{if(A){if(['replace','split'].includes(swapActiveItem(A,e.i,nid)))workoutIdleTouch(A)}else{const{sel}=exDay();const pi=S.program[sel]&&S.program[sel].items[e.i];if(pi)pi.exId=nid}save();exView()});
  $('#exprev').onclick=()=>exStep(-1);$('#exnext').onclick=()=>exStep(1);
  const upd=()=>{const el=document.getElementById('exrt');if(!el){clearInterval(exInt);return}const left=tEnd?Math.ceil((tEnd-Date.now())/1000):0;el.textContent=left>0?exClock(left):(inf.rest?exClock(inf.rest):'—');const b=document.getElementById('exrest');if(b)b.classList.toggle('run',left>0);exHoldTick()};upd();exInt=setInterval(upd,500);
  // D-245: on this screen the «Отдых» circle is the only rest countdown (shared tEnd); the bottom bar is hidden via body.exv
