@@ -215,16 +215,31 @@ function validateBlock(raw,ctx){
 function migrateBlockState(state){
   if(!state)return state;
   if(state.block==null)return state;
-  if(typeof state.block!=='object'||Array.isArray(state.block)||typeof state.block.id!=='string'||!state.block.id){
-    delete state.block;
+  const source=state.block,record=typeof source==='object'&&!Array.isArray(source);
+  const hadFit=record&&['fitKit','fitNoJump','fitNeedsReview'].some(k=>Object.hasOwn(source,k));
+  if(!record||typeof source.id!=='string'||!source.id||hadFit&&!/^[a-z0-9_]{1,100}$/.test(source.id)){
+    // An incomplete fit marker remains recognizable even when there is no trustworthy block ID.
+    // Leave the ID absent: this is a review marker, not an installed or synthesized programme.
+    if(hadFit)state.block={fitNeedsReview:1,...(source.fitNoJump===1?{fitNoJump:1}:{})};
+    else delete state.block;
     return state;
   }
   let n=state.block.next;
   if(typeof n!=='number'||!isFinite(n)||n<0)n=0;
   const dueOn=typeof state.block.dueOn==='string'?state.block.dueOn:undefined;
   const passAt=+state.block.passAt;  // tech-fix-2.2: start of the current pass (limguard.js lgPassStart)
-  const mode=typeof starterHomeMode==='function'?starterHomeMode(state.block.id,state.block.starterMode):0;
+  const policy=typeof quizFitPolicyRead==='function'&&quizFitPolicyRead(state);
+  const mode=policy&&quizFitHomeModeFor(policy.row)||
+    (typeof starterHomeMode==='function'?starterHomeMode(state.block.id,state.block.starterMode):0);
+  const fit=policy?.row||(typeof quizFitStoredRow==='function'&&quizFitStoredRow(state.block));
+  const fitNoJump=policy?policy.p.noJump:state.block.fitNoJump===1;
+  // Keep the existence of incomplete/invalid fit metadata, not the unchecked raw values.
+  // Otherwise normalizing on first boot would silently turn a fit assignment into legacy.
+  const fitNeedsReview=!policy&&hadFit;
   state.block={id:state.block.id,next:n|0};
+  if(fit)state.block.fitKit=fit[2];
+  if(fitNoJump)state.block.fitNoJump=1;
+  if(fitNeedsReview)state.block.fitNeedsReview=1;
   if(mode)state.block.starterMode=mode;
   if(dueOn)state.block.dueOn=dueOn;
   if(isFinite(passAt)&&passAt>0)state.block.passAt=passAt;
@@ -635,7 +650,8 @@ function blockActive(){return !!(typeof S!=='undefined'&&S&&S.block&&S.block.id&
 function renderBlockEnd(b){
   const ea=normalizeEndActions(b.end_actions);
   if(typeof $('#title')!=='undefined'&&$('#title'))$('#title').textContent='Блок завершён';
-  const nextBtn=ea.next_level?`<button class="pri full" id="blk-next" style="margin-top:8px">Следующий уровень</button>`:'';
+  const matched=typeof quizFitPinned==='function'&&quizFitPinned(null);
+  const nextBtn=matched?'<button class="pri full" id="blk-next" style="margin-top:8px">Подобрать следующий план</button>':ea.next_level?`<button class="pri full" id="blk-next" style="margin-top:8px">Следующий уровень</button>`:'';
   app.innerHTML=`<div class="card"><h2 style="margin-top:0">Блок завершён</h2>
 <p>Выбери, что дальше.</p>
 <button class="pri full" id="blk-repeat">Повторить блок</button>${nextBtn}
@@ -644,6 +660,7 @@ function renderBlockEnd(b){
   if(rep)rep.onclick=()=>{repeatBlock(S);if(typeof save==='function')save();if(typeof go==='function')go('today')};
   const nx=$('#blk-next');
   if(nx)nx.onclick=()=>{
+    if(matched){openQuestionnaire('today');return}
     if(!goNextLevel(S,b))return;
     const nb=getBlock(S.block.id);
     if(nb){
@@ -693,6 +710,7 @@ function renderBlockToday(pick){
   if(typeof today==='function'){
     const orig=today;
     today=function(sel){
+      if(!S.active&&typeof quizFitPolicyEvidence==='function'&&quizFitPolicyEvidence(S)&&quizFitPolicyAssess(S).status==='review')return orig(sel);
       if(blockActive()&&!S.active){if(renderBlockToday(sel))return}
       return orig(sel);
     };
@@ -711,7 +729,7 @@ function renderBlockToday(pick){
       if(gen&&gen.variantOpts&&gen.variantOpts.length>1&&typeof app!=='undefined'&&app&&app.insertAdjacentHTML)app.insertAdjacentHTML('afterbegin',blockVariantHTML(gen));
       if(typeof app!=='undefined'&&app&&app.querySelectorAll)app.querySelectorAll('[data-bv]').forEach(x=>x.onclick=()=>{PV.pr.a=Object.assign({},PV.pr.a,{variant:x.dataset.bv});PV.gen=generate(PV.pr.a);renderPreview()});
       const btn=typeof $==='function'?$('#pstart'):null;
-      if(!btn)return;
+      if(!btn||PV?.pr?.fitPreview)return;
       const prev=btn.onclick;
       btn.onclick=function(){
         const was=S.program, priorMode=S.block&&S.block.starterMode;

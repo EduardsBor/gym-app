@@ -1664,3 +1664,369 @@ test('Home foundations local browser: accessible strength choices, no-jump defau
   assert.equal(r.activeFloor,true,lang);
  }
 });
+
+test('Individual-match opt-in: actual questionnaire has an explainable Home preview and Back preserves the saved plan', {skip}, async()=>{
+  const r=await inChrome(oldState('lv',[]),'lv',{},`
+  const q=s=>document.querySelector(s), click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+  const select=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+  go('catalog');let snapshot=JSON.stringify([S.program,S.block,S.next,S.prof,S.workouts,S.eqProfiles]);
+  click('#toq');select('goal','fit');select('level','nov');select('days','3');select('place','b');select('bar','0');select('fitNoJump','1');
+  click('#qgo');await wait(20);R.missing=[view,q('#qfit-status').textContent,!!q('#pstart')];
+  select('fitKit','home-basic');click('#qgo');await wait(20);R.noWarm=[view,q('#qfit-status').textContent];
+  select('fitWarmKit','1');click('#qgo');await wait(30);
+  const main=PV.gen.days.flatMap(d=>d.items.map(i=>i.exId)),phases=PV.gen.days.flatMap(d=>[...wuRows(d.wu),...cdRows(d.cd)].map(i=>i.id));
+  const why=q('#qfit-why'),rect=why.getBoundingClientRect();
+  R.preview=[view,PV.gen.blockId,PV.gen.timeLabel,!!q('#pstart'),!!q('[data-sw]'),main.concat(phases).some(starterLowImpactIsJump),why.textContent,rect.right<=innerWidth];
+  click('#pback');R.back=[view,q('#qf-fitKit').value,q('#qf-fitNoJump').value,q('#qf-fitWarmKit').value,JSON.stringify([S.program,S.block,S.next,S.prof,S.workouts,S.eqProfiles])===snapshot];
+  click('#qcat');R.catalog=[view,catalogStarters().length,!!q('[data-c="starter-fit_nov_3_b_nobar_b36"]')];
+  `,'?fit-prototype=1',true,{width:320,height:568});
+  assert.deepEqual(r.errors,[]);
+  assert.equal(r.missing[0],'quiz');assert.match(r.missing[1],/aprīkojums/i);assert.equal(r.missing[2],false);
+  assert.deepEqual(r.preview.slice(0,6),['preview','fit_nov_3_b_nobar_b36_s2','50–70 мин',true,false,false]);
+  assert.match(r.preview[6],/Kāpēc šī programma atbilst/i);assert.match(r.preview[6],/Bez lēcieniem/i);assert.equal(r.preview[7],true);
+  assert.equal(r.noWarm[0],'quiz');assert.match(r.noWarm[1],/garš, nostiepts dvielis/i);
+  assert.deepEqual(r.back,['quiz','home-basic','1','1',true]);
+  assert.deepEqual(r.catalog,['catalog',12,true]);
+});
+
+test('Individual-match opt-in: no hidden fallback, explicit reasons, legacy 5 and 6 untouched', {skip}, async()=>{
+  const r=await inChrome(oldState('en',[]),'en',{},`
+  const q=s=>document.querySelector(s), click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+  const select=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+  go('catalog');click('#toq');
+  select('goal','fit');select('level','nov');select('days','2');select('place','b');select('fitKit','home-basic');click('#qgo');await wait(20);
+  R.slides=[view,q('#qfit-status').textContent];
+  select('goal','mass');select('days','3');select('fitKit','home-slides');select('fitAnchor','1');select('fitNoJump','1');click('#qgo');await wait(20);
+  R.jump=[view,q('#qfit-status').textContent];
+  select('goal','str');click('[data-qmulti="lim"][value="s"]');click('#qgo');await wait(20);
+  R.lim=[view,q('#qfit-status').textContent,Q.lim];
+  click('[data-qmulti="lim"][value="s"]');select('place','g');select('fitNoJump','0');select('level','mid');select('days','2');click('#qgo');await wait(20);
+  R.exact=[view,q('#qfit-status').textContent];
+  for(const days of ['5','6']){
+   select('days',days);if(q('#qfit-reset-gear'))click('#qfit-reset-gear');const expected=generate(Q).blockId;click('#qgo');
+   (R.legacy||=[]).push([expected===PV.gen.blockId,!!q('#pstart'),!q('#qfit-why'),!('fitKit' in PV.pr.a)]);
+   click('#pback');
+  }
+  `,'?fit-prototype=1',true,390);
+  assert.deepEqual(r.errors,[]);
+  assert.equal(r.slides[0],'quiz');assert.match(r.slides[1],/equipment/i);assert.match(r.slides[1],/sliders/i);
+  assert.equal(r.jump[0],'quiz');assert.match(r.jump[1],/no-jump/i);
+  assert.equal(r.lim[0],'quiz');assert.match(r.lim[1],/limitations/i);assert.deepEqual(r.lim[2],['s']);
+  assert.equal(r.exact[0],'quiz');assert.match(r.exact[1],/no exact match/i);
+  assert.deepEqual(r.legacy,[[true,true,true,true],[true,true,true,true]]);
+});
+
+test('Individual-match opt-in: missing exact block stays in questionnaire without trying legacy generation', {skip}, async()=>{
+  const r=await inChrome(oldState('ru',[]),'ru',{},`
+  const q=s=>document.querySelector(s), click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+  const select=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+  go('catalog');click('#toq');select('goal','fit');select('level','nov');select('days','2');select('fitKit','gym-full');select('fitWarmKit','1');if(q('#qf-fitCross'))select('fitCross','1');
+  const read=getBlock;getBlock=id=>id==='fit_nov_2_g_b32'?null:read(id);
+  let fallback=0;const priorGenerate=generate;generate=(...args)=>{fallback++;return priorGenerate(...args)};
+  click('#qgo');R.result=[view,q('#qfit-status').textContent,fallback,!!q('#pstart')];
+  `,'?fit-prototype=1',true,390);
+  assert.deepEqual(r.errors,[]);
+  assert.deepEqual(r.result,['quiz','Не удалось загрузить проверенный блок. Попробуй позже.',0,false]);
+});
+
+test('Individual-match apply: active guard, cancel and exact Home apply are independent of the shelf and equipment profile', {skip}, async()=>{
+ const r=await inChrome(oldState('ru',[]),'ru',{},`
+ const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+ const select=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+ const signature=()=>JSON.stringify([S.program,S.block,S.next,S.prof,S.workouts,S.pg,S.eqProfiles,S.eqActive]);
+ const stored=()=>JSON.parse(localStorage.getItem('gym'));
+ const clickFit=()=>{go('catalog');click('#toq');select('goal','loss');select('level','nov');select('days','3');select('place','b');select('bar','0');select('fitKit','home-basic');select('fitNoJump','1');click('#qgo')};
+ go('today');click('#start');const active=signature(),aid=S.active.id;
+ clickFit();click('#pstart');
+ R.guard=[view,S.active.id===aid,signature()===active,!!q('.toast')];
+ go('today');click('#cancel');
+ const before=signature(),hist=JSON.stringify([S.workouts,S.pg,S.eqActive,S.eqProfiles]);
+ clickFit();const btn=q('#pstart'),first=q('[data-di]');R.cta=Boolean(btn.compareDocumentPosition(first)&Node.DOCUMENT_POSITION_FOLLOWING);
+ let asked=0;window.confirm=()=>{asked++;return false};
+ click('#pstart');R.cancel=[view,signature()===before,asked];
+ const selected=PV.gen.days, exact=PV.gen.blockId;
+ window.confirm=()=>{asked++;return true};click('#pstart');
+ R.applied=[view,S.block.id,S.block.fitKit,S.block.starterMode,S.next,S.block.next,!S.active,JSON.stringify([S.workouts,S.pg,S.eqActive,S.eqProfiles])===hist,
+ JSON.stringify(stored().program)===JSON.stringify(selected),stored().block.starterMode,asked,!('fitKit' in stored().prof),exact===S.block.id];
+ const exIds=d=>d.items.map(it=>it.exId).concat(wuRows(d.wu).map(v=>v.id),cdRows(d.cd).map(v=>v.id));
+ R.pin=exIds(S.program[0]);R.homeConflict=[q('#start').disabled,!!q('#qfit-equipment-mismatch'),S.eqActive,S.block.fitNoJump];
+ click('#qfit-switch-kit');click('#start');R.started=[S.active.blk,S.active.starterMode,S.active.eqProfile,S.active.items.every((it,i)=>it.exId===selected[0].items[i].exId),S.active.items.some(it=>starterLowImpactIsJump(it.exId)),starterReplacementOk(S.active,'jump'),starterReplacementOk(S.active,'mk-parralel-bar-dips')];
+ const done=q('[data-done]');done.click();click('#fin2');R.finish=[S.block.next,S.workouts.length];
+ `,'?fit-prototype=1',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.deepEqual(r.guard,['preview',true,true,true]);
+ assert.equal(r.cta,true);
+ assert.deepEqual(r.cancel,['preview',true,1]);
+ assert.deepEqual(r.applied,['today','loss_nov_3_b_nobar_b36_s2','home',2,0,0,true,true,true,2,2,true,true]);
+ assert.deepEqual(r.homeConflict,[true,true,'gym',1]);
+ assert.equal(r.pin.some(x=>['jump','jump-rope'].includes(x)),false);
+ assert.deepEqual(r.started,['loss_nov_3_b_nobar_b36_s2',2,'body',true,false,false,false]);
+ assert.deepEqual(r.finish,[1,2]);
+});
+
+test('Individual-match exact matrix: complete gym inventory, both four-day editions, and Home equipment refusal', {skip}, async()=>{
+ const r=await inChrome(oldState('en',[]),'en',{},`
+ const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+ const select=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+ go('catalog');click('#toq');select('goal','mass');select('level','nov');select('days','4');select('fitKit','gym-limited');click('#qgo');await wait(20);
+ R.gymMissing=[view,q('#qfit-status').textContent];await wait(20);R.gymInventory=q('#qfit-inventory').textContent;
+ select('fitKit','gym-full');click('#qgo');await wait(30);R.gymWarm=[view,q('#qfit-status').textContent];
+ select('fitWarmKit','1');select('fitCross','1');click('#qgo');
+ R.r2=[view,PV.gen.blockId,blockFileUrl(PV.gen.blockId),PV.gen.days.length,quizFitMatch({...Q,fitKit:'gym-full',fitCross:'1'}).status];
+ click('#pback');select('level','mid');R.reset=q('#qf-fitKit').value;select('fitKit','gym-full');select('fitWarmKit','1');if(q('#qf-fitCross'))select('fitCross','1');click('#qgo');
+ R.s2=[view,PV.gen.blockId,PV.gen.days.length];
+ click('#pback');select('place','b');select('bar','0');select('fitKit','home-slides');
+ click('#qgo');await wait(20);R.anchor=[view,q('#qfit-status').textContent];
+ select('fitAnchor','1');select('fitWarmKit','1');click('#qgo');R.home=[view,PV.gen.blockId,PV.gen.days.length];
+ `,'?fit-prototype=1',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.equal(r.gymMissing[0],'quiz');assert.match(r.gymMissing[1],/equipment/i);
+ assert.equal(r.gymWarm[0],'quiz');assert.match(r.gymWarm[1],/exercise stick or a long towel/i);
+ assert.match(r.gymInventory,/two adjustable pulleys/i);assert.match(r.gymInventory,/pull-up bar/i);assert.match(r.gymInventory,/row(ing)? machine/i);assert.match(r.gymInventory,/band/i);
+ assert.deepEqual(r.r2,['preview','mass_nov_4_g_b36_r2','data/blocks/r2/mass_nov_4_g_b36_r2.json',36,'match']);
+ assert.equal(r.reset,'');assert.deepEqual(r.s2,['preview','mass_mid_4_g_b36_s2',36]);
+ assert.equal(r.anchor[0],'quiz');assert.match(r.anchor[1],/equipment/i);assert.match(r.anchor[1],/fixed support/i);assert.deepEqual(r.home,['preview','mass_mid_4_b_nobar_b36_s2',36]);
+});
+
+test('Individual-match saved gym selection survives reload and starts without using the ambient home equipment profile', {skip}, async()=>{
+ const r=await inChrome(oldState('ru',[]),'ru',{},`
+ const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+ const select=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+ if(!sessionStorage.getItem('fit-saved-test')){
+  eqSetActive('body');go('catalog');click('#toq');select('goal','mass');select('level','mid');select('days','4');select('fitKit','gym-full');select('fitWarmKit','1');if(q('#qf-fitCross'))select('fitCross','1');click('#qgo');
+  const base=JSON.stringify([S.program,S.block,S.next,S.pg,S.eqActive]);
+  let fail=true;
+  const set=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(key,value){if(fail&&key==='gym')throw Error('synthetic storage failure');return set.call(this,key,value)};
+  click('#pstart');
+  sessionStorage.setItem('fit-save-failed-safe',String(view==='preview'&&JSON.stringify([S.program,S.block,S.next,S.pg,S.eqActive])===base));
+  fail=false;Storage.prototype.setItem=set;
+  click('#pstart');sessionStorage.setItem('fit-saved-test','1');
+  await wait(40);location.reload();await new Promise(()=>{});
+ }
+ await until(()=>q('#start'));
+ const b=S.block, src=S.program[0].items.map(x=>x.exId);
+ R.persisted=[sessionStorage.getItem('fit-save-failed-safe'),b.id,b.fitKit,b.next,S.eqActive];
+ const signature=JSON.stringify([S.program,S.block,S.next,S.workouts,S.pg]);
+ R.mismatch=[q('#start').disabled,q('#qfit-equipment-mismatch').textContent.includes('Без инвентаря'),!!q('#qfit-rematch')];
+ click('#start');R.blocked=[!S.active,JSON.stringify([S.program,S.block,S.next,S.workouts,S.pg])===signature];
+ click('[data-i="0"]');click('[data-exo="m,0"]');click('#exgo');
+ R.detailBlocked=[!S.active,!!q('#qfit-equipment-mismatch'),JSON.stringify([S.program,S.block,S.next,S.workouts,S.pg])===signature];
+ click('#qfit-rematch');R.rematch=[view,S.eqActive,JSON.stringify([S.program,S.block,S.next,S.workouts,S.pg])===signature];
+ click('#qback');click('#qfit-switch-kit');click('#start');
+ R.start=[S.active.blk,S.active.eqProfile,S.active.items.map(it=>it.exId).join()===src.join(),starterReplacementOk(S.active,'jump')];
+ `,'?fit-prototype=1',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.deepEqual(r.persisted,['true','mass_mid_4_g_b36_s2','gymBand',0,'body']);
+ assert.deepEqual(r.mismatch,[true,true,true]);assert.deepEqual(r.blocked,[true,true]);assert.deepEqual(r.detailBlocked,[true,true,true]);assert.deepEqual(r.rematch,['quiz','body',true]);
+ assert.deepEqual(r.start,['mass_mid_4_g_b36_s2','gym',true,false]);
+});
+
+test('Individual-match scope changes retain hard choices across place, 5/6 days, return, and explicit reset', {skip}, async()=>{
+ const r=await inChrome(oldState('en',[]),'en',{},`
+ const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+ const select=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+ const picked=()=>[view,q('#qf-fitNoJump')?.value,!!q('#pstart'),q('#qfit-status')?.textContent];
+ go('catalog');click('#toq');select('goal','fit');select('level','nov');select('days','3');select('place','b');select('fitNoJump','1');select('fitKit','home-basic');select('fitWarmKit','1');
+ click('#qgo');R.initial=PV.gen.blockId;click('#pback');
+ for(const d of ['5','6']){select('days',d);click('#qgo');(R.long||=[]).push(picked())}
+ select('days','3');R.returned=[q('#qf-fitNoJump').value,q('#qf-fitKit').value,q('#qf-fitWarmKit').value];
+ select('place','g');click('#qgo');R.gym=picked();R.noGear=q('#qf-fitKit').value;
+ select('place','b');select('days','6');select('fitNoJump','0');click('#qgo');R.gear=picked();click('#qfit-reset-gear');
+ click('[data-qmulti="lim"][value="k"]');click('#qgo');R.restriction=[...picked(),Q.lim];
+ click('[data-qmulti="lim"][value="k"]');click('#qgo');R.loose=[view,!!q('#pstart'),!q('#qfit-why')];
+ `,'?fit-prototype=1',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.equal(r.initial,'fit_nov_3_b_nobar_b36_s2');
+ for(const p of [...r.long,r.gym]){assert.deepEqual(p.slice(0,3),['quiz','1',false]);assert.match(p[3],/no-jump.*kept/i);}
+ assert.deepEqual(r.returned,['1','','0']);assert.equal(r.noGear,'');
+ assert.deepEqual(r.gear.slice(0,3),['quiz',null,false]);assert.match(r.gear[3],/conditions have not changed/i);
+ assert.deepEqual(r.restriction.slice(0,3),['quiz',null,false]);assert.deepEqual(r.restriction[4],['k']);
+ assert.deepEqual(r.loose,['preview',true,true]);
+});
+
+test('Individual-match completion: explicit no-jump choice retained for the next match and repeat on all three plans', {skip}, async()=>{
+ const r=await inChrome(oldState('ru',[]),'ru',{beforeScripts:'window.__realHistory=window.history;'},`
+  const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+  const select=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+  const snapshot=()=>JSON.stringify([S.program,S.block.id,S.workouts,S.pg]);
+  const phases=()=>S.program.flatMap(d=>d.items.map(i=>i.exId).concat(wuRows(d.wu).map(i=>i.id),cdRows(d.cd).map(i=>i.id)));
+  for(const [goal,days,kit] of [['fit','2','home-slides'],['fit','3','home-basic'],['loss','3','home-basic']]){
+   // This test starts the last prescribed session using the real UI; earlier sessions are not fabricated.
+   go('catalog');click('#toq');select('goal',goal);select('level','nov');select('days',days);select('place','b');select('bar','0');
+   select('fitNoJump','1');select('fitKit',kit);if(q('#qf-fitWarmKit'))select('fitWarmKit','1');
+   click('#qgo');click('#pstart');if(q('#qfit-switch-kit'))click('#qfit-switch-kit');
+   const plan=S.block.id;
+   S.block.next=S.program.length-1;S.next=S.block.next;save();go('today');
+   click('#start');click('[data-done]');click('#fin2');go('today');
+   const after=snapshot(),done=S.block.next===S.program.length;
+   // A stored fit plan continues to use the strict flow after a regular URL/relaunch.
+   window.__realHistory.replaceState({},'','/__tf2.html');
+   click('#blk-next');
+   const next=[view,q('#qf-fitNoJump').value,q('#qf-fitKit').value,snapshot()===after,S.block.next===S.program.length];
+   click('#qback');click('#blk-repeat');
+   (R.cases||=[]).push([plan,done,next,S.block.next,S.block.fitNoJump,S.block.starterMode,!phases().some(starterLowImpactIsJump),snapshot()===after]);
+  }
+  // The walking default is not an explicit preference for the next questionnaire.
+  go('catalog');click('#toq');select('goal','loss');select('level','nov');select('days','3');select('place','b');select('bar','0');
+  select('fitNoJump','0');select('fitKit','home-basic');click('#qgo');click('#pstart');
+  const marker=[S.block.starterMode,S.block.fitNoJump??0,S.prof.fitPolicy.noJump];click('#qfit-rematch');
+  R.default=[...marker,q('#qf-fitNoJump').value];
+ `,'?fit-prototype=1',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.deepEqual(r.cases,[
+  ['fit_nov_2_b_nobar_b32_s2',true,['quiz','1','',true,true],0,1,2,true,true],
+  ['fit_nov_3_b_nobar_b36_s2',true,['quiz','1','',true,true],0,1,2,true,true],
+  ['loss_nov_3_b_nobar_b36_s2',true,['quiz','1','',true,true],0,1,2,true,true]
+ ]);
+ assert.deepEqual(r.default,[2,0,false,'0']);
+});
+
+test('Individual-match gym mass novice three needs two adjustable cross pulleys, not one', {skip}, async()=>{
+ const r=await inChrome(oldState('en',[]),'en',{},`
+ const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+ const select=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+ go('catalog');click('#toq');select('goal','mass');select('level','nov');select('days','3');select('fitKit','gym-full');
+ R.list=q('#qfit-inventory').textContent;
+ click('#qgo');R.one=[view,q('#qfit-status').textContent,!!q('#pstart')];
+ select('fitCross','1');click('#qgo');R.two=[view,PV.gen.blockId,!!q('#pstart'),PV.gen.days.filter(d=>d.items.some(x=>x.exId==='mk-cable-pec-fly')).map(d=>d.n)];
+ `,'?fit-prototype=1',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.match(r.list,/two adjustable pulleys/i);
+ assert.equal(r.one[0],'quiz');assert.match(r.one[1],/two adjustable pulleys/i);assert.equal(r.one[2],false);
+ assert.deepEqual(r.two,['preview','mass_nov_3_g_b36_s2',true,[20,23,32,35]]);
+});
+
+test('Individual-match received unverified program is not startable until the user explicitly confirms policy', {skip}, async()=>{
+ const st=oldState('en',[]), b=boot();
+ Object.assign(st,{goal:'loss',days:3,eqActive:'body',next:0,
+  block:{id:'loss_nov_3_b_nobar_b36_s2',next:0,fitKit:'home',starterMode:2},
+  prof:{goal:'loss',level:'nov',days:3,place:'b',bar:'0',lim:[],prio:[],acc:'none',fitPolicy:{v:2,blockId:'loss_nov_3_b_nobar_b36_s2',kit:'home'}},
+  program:b.J("quizFitMatch({goal:'loss',level:'nov',days:3,place:'b',bar:'0',lim:[],fitKit:'home-basic'}).gen.days")});
+ const r=await inChrome(st,'en',{},`
+ const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+ const select=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+ const old=JSON.stringify([S.program,S.workouts,S.pg]);
+ R.blocked=[!!q('#qfit-workout-kit'),!q('#start'),!S.active];
+ startW(0);R.direct=!S.active;
+ click('#qfit-rematch');R.unknown=q('#qf-fitNoJump').value;
+ select('fitKit','home-basic');click('#qgo');R.unconfirmed=[view,q('#qfit-status').textContent,JSON.stringify([S.program,S.workouts,S.pg])===old];
+ select('fitNoJump','1');click('#qgo');click('#pstart');R.confirmed=[view,!!q('#start'),S.prof.fitPolicy.noJump,JSON.stringify(S.workouts)===JSON.parse(old).map(JSON.stringify)[1]];
+ `,'',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.deepEqual(r.blocked,[true,true,true]);assert.equal(r.direct,true);assert.equal(r.unknown,'unknown');
+ assert.equal(r.unconfirmed[0],'quiz');assert.match(r.unconfirmed[1],/confirm.*required/i);assert.equal(r.unconfirmed[2],true);
+ assert.deepEqual(r.confirmed,['today',true,true,true]);
+});
+
+test('Individual-match cold reopen keeps partial fit evidence and never retags a marker-free shelf plan', {skip}, async()=>{
+ const id='loss_nov_3_b_nobar_b36_s2', b=boot();
+ for(const [mark,expected] of [[{fitNoJump:1},'1'],[{fitKit:'unrecognized-kit'},'unknown'],[{fitNoJump:'invalid'},'unknown'],[{},null]]){
+  const st=oldState('en',[]);
+  Object.assign(st,{goal:'loss',days:3,eqActive:'body',next:0,block:{id,next:0,starterMode:2,...mark},
+   prof:{goal:'loss',level:'nov',days:3,place:'b',bar:'0',lim:[],prio:[],acc:'none'},
+   program:b.J("quizFitMatch({goal:'loss',level:'nov',days:3,place:'b',bar:'0',lim:[],fitKit:'home-basic'}).gen.days")});
+  if(mark.fitNoJump===1){
+   const card=st.program[0].items.find(x=>x.exId==='walk-brisk');
+   assert.ok(card,'red scenario must contain an actual incoming jump');
+   card.exId='jump';
+  }
+  const r=await inChrome(st,'en',{},`
+   const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+   const existing=JSON.stringify([S.program,S.workouts]);
+   const status=()=>[!!q('#qfit-rematch'),!!q('#start'),quizFitPolicyAssess(S).status,S.block.fitNeedsReview??0,S.block.fitNoJump??0,S.block.fitKit??null];
+   if(!sessionStorage.getItem('fit-self-reopen')){
+    sessionStorage.setItem('fit-self-reopen',JSON.stringify(status()));save();location.reload();await new Promise(()=>{});
+   }
+   R.initial=JSON.parse(sessionStorage.getItem('fit-self-reopen'));R.after=status();R.sourceHadJump=S.program[0].items.some(x=>x.exId==='jump');
+   if(q('#qfit-rematch')){
+    startW(0);R.direct=[!S.active,JSON.stringify([S.program,S.workouts])===existing];
+    click('#qfit-rematch');R.preference=q('#qf-fitNoJump').value;
+    click('#qgo');R.noStart=[view,!q('#pstart'),!S.active];
+   }else{
+    click('#start');R.started=[S.active?.blk,S.active?.starterMode,!!S.prof.fitPolicy];
+   }
+  `,'',true,390);
+  assert.deepEqual(r.errors,[],JSON.stringify(mark));
+  const result=expected===null?[false,true,'legacy',0,0,null]:[true,false,'review',1,expected==='1'?1:0,null];
+  assert.deepEqual(r.initial,result,JSON.stringify(mark));assert.deepEqual(r.after,result,JSON.stringify(mark));assert.equal(r.sourceHadJump,mark.fitNoJump===1);
+  if(expected===null)assert.deepEqual(r.started,[id,2,false]);
+  else{
+   assert.deepEqual(r.direct,[true,true]);assert.equal(r.preference,expected);
+   assert.deepEqual(r.noStart,['quiz',true,true]);
+  }
+ }
+});
+
+test('Individual-match missing, malformed or unknown block ID does not erase an explicit no-jump review', {skip}, async()=>{
+ const b=boot();
+ const matrix=[
+  [undefined,{fitNoJump:1},null,'1'],
+  [null,{fitNoJump:1},null,'1'],
+  ['',{fitNoJump:1},null,'1'],
+  [42,{fitNoJump:1},null,'1'],
+  ['not a block!',{fitNoJump:1},null,'1'],
+  ['unknown_block_b36',{fitNoJump:1},'unknown_block_b36','1'],
+  [undefined,{fitKit:'unknown-type'},null,'unknown'],
+  [undefined,{},null,null]
+ ];
+ for(const [id,markers,keptId,preference] of matrix){
+  const st=oldState('en',[]);
+  Object.assign(st,{goal:'loss',days:3,eqActive:'body',next:0,block:{id,next:0,starterMode:2,...markers},
+   prof:{goal:'loss',level:'nov',days:3,place:'b',bar:'0',lim:[],prio:[],acc:'none'},
+   program:b.J("quizFitMatch({goal:'loss',level:'nov',days:3,place:'b',bar:'0',lim:[],fitKit:'home-basic'}).gen.days")});
+  const card=st.program[0].items.find(x=>x.exId==='walk-brisk');assert.ok(card);card.exId='jump';
+  const r=await inChrome(st,'en',{},`
+    const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+    const state=()=>[S.block?.id??null,S.block?.fitNeedsReview??0,S.block?.fitNoJump??0,!!q('#start'),quizFitPolicyAssess(S).status];
+    if(!sessionStorage.getItem('fit-invalid-id')){
+     sessionStorage.setItem('fit-invalid-id',JSON.stringify(state()));save();location.reload();await new Promise(()=>{});
+    }
+    R.initial=JSON.parse(sessionStorage.getItem('fit-invalid-id'));R.reopen=state();
+    if(q('#qfit-rematch')){
+     const before=JSON.stringify([S.program,S.workouts,S.pg]);
+     startW(0);R.blocked=[!S.active,JSON.stringify([S.program,S.workouts,S.pg])===before,S.program[0].items.some(x=>x.exId==='jump')];
+     click('#qfit-rematch');R.preference=q('#qf-fitNoJump').value;
+     click('#qgo');R.still=[view,!q('#pstart'),!S.active];
+    }else{
+     click('#start');R.normal=[!!S.active,!S.prof.fitPolicy];
+    }
+  `,'',true,390);
+  const description=JSON.stringify([id,markers]);assert.deepEqual(r.errors,[],description);
+  const result=preference===null?[null,0,0,true,'legacy']:[keptId,1,preference==='1'?1:0,false,'review'];
+  assert.deepEqual(r.initial,result,description);assert.deepEqual(r.reopen,result,description);
+  if(preference===null)assert.deepEqual(r.normal,[true,true]);
+  else{
+   assert.deepEqual(r.blocked,[true,true,true]);assert.equal(r.preference,preference);
+   assert.deepEqual(r.still,['quiz',true,true]);
+  }
+ }
+});
+
+test('Individual-match newer ID-less legacy sync cannot start jumps over known strict; history still merges', {skip}, async()=>{
+ const id='loss_nov_3_b_nobar_b36_s2',b=boot(),st=oldState('en',[]);
+ Object.assign(st,{goal:'loss',days:3,eqActive:'body',next:0,progAt:100,updatedAt:100,
+  block:{id,next:0,starterMode:2,fitKit:'home',fitNoJump:1},
+  prof:{goal:'loss',level:'nov',days:3,place:'b',bar:'0',lim:[],prio:[],acc:'none',fitPolicy:{v:1,assignment:'fixture-assignment-1',blockId:id,kit:'home',noJump:true}},
+  program:b.J("quizFitMatch({goal:'loss',level:'nov',days:3,place:'b',bar:'0',lim:[],fitKit:'home-basic',fitNoJump:'1'}).gen.days")});
+ const r=await inChrome(st,'en',{},`
+  const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+  const source=await fetch('sync.js').then(r=>r.text()),end='  init();'+String.fromCharCode(10)+'})();';
+  if(!source.includes(end))throw Error('Unexpected sync bootstrap');
+  localStorage.setItem('gc_auth','synthetic-fit-policy-check');
+  (0,eval)(source.replace(end,'window.testMergeIncomingFit=applyMerged;'+String.fromCharCode(10)+'})();'));
+  const incoming=JSON.parse(JSON.stringify(S));
+  incoming.block={next:0};delete incoming.prof.fitPolicy;
+  incoming.progAt=200;incoming.updatedAt=200;
+  const cardio=incoming.program[0].items.find(i=>i.exId==='walk-brisk');if(!cardio)throw Error('No walking exercise in fixture');
+  cardio.exId='jump';incoming.workouts.push({id:'fixture-remote-workout',start:200,end:201,items:[]});
+  const old=JSON.stringify(S.program);
+  window.testMergeIncomingFit(incoming,200);save();go('today');
+  R.after=[S.block.id,S.prof.fitPolicy?.noJump??null,JSON.stringify(S.program)===old,S.workouts.map(w=>w.id),!!q('#start'),!!q('#qfit-workout-kit')];
+  click('#start');
+  R.started=[!!S.active,S.active?.starterMode??null,S.active?.items.some(x=>x.exId==='jump'),S.active?.items.some(x=>x.exId==='walk-brisk')];
+ `,'',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.deepEqual(r.after,[id,true,true,['h1','fixture-remote-workout'],true,true]);
+ assert.deepEqual(r.started,[true,2,false,true]);
+});

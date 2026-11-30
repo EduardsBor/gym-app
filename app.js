@@ -227,15 +227,17 @@ function starterHomeContext(id,mode,a){
 }
 function starterSessionContext(A,a){
  a=a||S.prof;
- if(A)return starterHomeContext(A.blk,A.starterMode,a);
- const b=S.block;return b?starterHomeContext(b.id,b.starterMode,a):a;
+ const pinned=typeof quizFitPinnedContext==='function'?quizFitPinnedContext(A,a):a;
+ const mode=typeof quizFitHomeModeFor==='function'?quizFitHomeModeFor(quizFitPinned(A)):0;
+ if(A)return starterHomeContext(A.blk,mode||A.starterMode,pinned);
+ const b=S.block;return b?starterHomeContext(b.id,mode||b.starterMode,pinned):pinned;
 }
-function starterSwapAvailable(cur,a){return !!(altCands(cur,a).length||starterSwapOptions(cur,a).length)}
-function starterSwapModal(cur,a,cb){return swapModal(cur,a,cb,a&&a.starterMode?blockLimAvail(a):undefined,starterSwapOptions(cur,a))}
+function starterSwapAvailable(cur,a){const candidates=altCands(cur,a).concat(starterSwapOptions(cur,a));return a?.fitPinned?candidates.some(e=>quizFitReplacement(a,e.id)&&blockLimAvail(a)(e.id)&&blockLimOk(e.id,a)):!!candidates.length}
+function starterSwapModal(cur,a,cb){return swapModal(cur,a,cb,a&&(a.starterMode||a.fitPinned)?id=>blockLimAvail(a)(id)&&quizFitReplacement(a,id):undefined,starterSwapOptions(cur,a))}
 function starterReplacementOk(A,id){
  const ctx=starterSessionContext(A);
  if(id===STARTER_EASY_PUSH.id&&!starterEasyPushScope(ctx))return false;
- return !ctx||!ctx.starterMode||(blockLimAvail(ctx)(id)&&blockLimOk(id,ctx));
+ return !ctx||!(ctx.starterMode||ctx.fitPinned)||(blockLimAvail(ctx)(id)&&blockLimOk(id,ctx)&&quizFitReplacement(ctx,id));
 }
 function catalogStarters(){
  const index=new Map(catalogIndexList().map(b=>[b.id,b]));
@@ -321,12 +323,288 @@ function render(){wclockTick();$('#nav').classList.toggle('hidden',!S.goal);if(!
 let ob={goal:'mass'};
 function onboarding(){openQuestionnaire('catalog')}
 let Q=null,QBack='catalog',catF={},catAll=false;
+// First opt-in scope: coach-reviewed exact editions only. The shelf and 5/6-day
+// questionnaire still use their existing routes; no automatic fallback for this matcher.
+const QUIZ_FIT_PILOT=[
+ ['fit_nov_2_g','fit_nov_2_g_b32','gym',false,'tre'],
+ ['fit_nov_3_g','fit_nov_3_g_b36','gym',false,'trec'],
+ ['mass_nov_3_g','mass_nov_3_g_b36_s2','gym',false,'tr'],
+ ['mass_nov_4_g','mass_nov_4_g_b36_r2','gymBand',false,'trc'],
+ ['str_nov_3_g','str_nov_3_g_b36','gym',false,'tr'],
+ ['loss_nov_3_g','loss_nov_3_g_b36','gym',false,'trec'],
+ ['mass_mid_4_g','mass_mid_4_g_b36_s2','gymBand',false,'trc'],
+ ['fit_nov_2_b_nobar','fit_nov_2_b_nobar_b32_s2','homeSlide'],
+ ['fit_nov_3_b_nobar','fit_nov_3_b_nobar_b36_s2','home'],
+ ['loss_nov_3_b_nobar','loss_nov_3_b_nobar_b36_s2','home'],
+ ['str_nov_3_b_nobar','str_nov_3_b_nobar_b36_s2','home'],
+ ['mass_nov_3_b_nobar','mass_nov_3_b_nobar_b36_s2','homeSlide',true],
+ ['mass_mid_4_b_nobar','mass_mid_4_b_nobar_b36_s2','homeSlide',true]
+];
+function quizFitEnabled(){
+ const opted=typeof location!=='undefined'&&/(?:^|[?&])fit-prototype=1(?:&|$)/.test(location.search||'');
+ return !!((opted||quizFitPolicyEvidence(S))&&(typeof blocksEnabled!=='function'||blocksEnabled()));
+}
+function quizFitPilot(q){return !!(q&&[2,3,4].includes(+q.days)&&quizFitEnabled())}
+function quizFitStrictLegacy(q){return !!(q&&(q.fitNoJump==='1'||q.fitNoJump==='unknown'||q.lim?.length||q.fitGearSet))}
+
+function quizFitLabel(q){
+ const gym=q.place==='g';
+ const kits=gym?[['','Выбери оснащение'],['gym-full','Есть всё перечисленное'],['gym-limited','Только часть оборудования']]:
+  [['','Выбери оснащение'],['body','Только свой вес'],['home-basic','Есть всё, кроме гладкого пола или слайдеров'],['home-slides','Есть всё, в том числе гладкий пол или слайдеры']];
+ return kits;
+}
+const QUIZ_FIT_MESSAGE={
+ EQUIPMENT_MISSING:'Для этого варианта не хватает выбранного оснащения. Проверь «Доступное оборудование».',
+ NO_APPROVED_PROFILE:'В пилоте нет точного совпадения с этой целью, уровнем, частотой и местом.',
+ NO_VERIFIED_STRICT_SCOPE:'Для этого графика нет проверенного плана с сохранёнными условиями. Условия не изменены.',
+ POLICY_CONFIRMATION:'Подтверди, нужен ли вариант строго без прыжков. Прежние условия не будут ослаблены автоматически.',
+ NO_JUMP_SCOPE:'Для выбранного места или графика нет проверенного плана без прыжков. Условие сохранено.',
+ ACCENT_NOT_COVERED:'Для выбранного акцента пока нет проверенного совпадения в пилоте.',
+ RESTRICTION_NOT_COVERED:'Для выбранных ограничений в пилоте пока нет проверенного варианта. Ограничения не изменены.',
+ JUMP_REQUIRED:'В пилоте нет проверенного варианта без прыжков для этих условий.',
+ BLOCK_UNAVAILABLE:'Не удалось загрузить проверенный блок. Попробуй позже.',
+ CONTENT_CONFLICT:'В пилоте пока нет проверенного варианта для всех выбранных условий.'
+};
+// Equipment audited against the complete published cycle, including warm-up and cooldown.
+const QUIZ_FIT_GYM_COMMON=[
+ 'Штанга, диски и стойка','Гантели','Плоская и наклонная скамьи','EZ-гриф',
+ 'Тяга верхнего блока','Сидячая тяга горизонтального блока','Регулируемый блок с канатом и прямой рукоятью',
+ 'Тренажёр для сгибания ног лёжа','Тренажёры для икр стоя и сидя','Перекладина для подтягиваний и виса','Стена и место на полу'
+];
+const QUIZ_FIT_GYM_STATIONS={
+ smith:'Станок Смита',press:'Горизонтальный жим в тренажёре',incline:'Наклонный жим в тренажёре',
+ cross:'Кроссовер с двумя регулируемыми блоками',pec:'Тренажёр «бабочка»',reverse:'Тренажёр «обратная бабочка»',
+ legPress:'Тренажёр для жима ногами',legExt:'Тренажёр для разгибания ног',hip:'Тренажёр для отведения бёдер',
+ hack:'Тренажёр для гакк-приседа',hyp:'Скамья для гиперэкстензии',rhyp:'Тренажёр для обратной гиперэкстензии',
+ decline:'Скамья с отрицательным наклоном',box:'Устойчивая низкая тумба',pad:'Подкладка для ягодичного моста со штангой',
+ scott:'Скамья Скотта',latAssist:'Гравитрон или петлевая резинка для подтягивания на турнике',
+ band:'Резинка с надёжным креплением на высоте пояса',stick:'Гимнастическая палка или длинное натянутое полотенце',
+ t:'Беговая дорожка',r:'Гребной тренажёр',e:'Эллиптический тренажёр',c:'Велотренажёр'
+};
+const QUIZ_FIT_GYM_EXACT={
+ fit_nov_2_g_b32:'smith incline cross reverse box pad scott stick',
+ fit_nov_3_g_b36:'smith press incline cross pec reverse legPress hip box pad scott stick',
+ loss_nov_3_g_b36:'smith press incline cross pec reverse legPress box pad scott',
+ mass_nov_3_g_b36_s2:'press incline cross pec legPress legExt hack latAssist box pad scott',
+ str_nov_3_g_b36:'smith reverse hyp box pad scott',
+ mass_mid_4_g_b36_s2:'smith incline pec reverse cross legPress hip rhyp decline scott stick band latAssist',
+ mass_nov_4_g_b36_r2:'smith incline pec reverse cross legPress legExt hip box pad stick band'
+};
+const QUIZ_FIT_HOME_COMMON=['Рюкзак с грузом','Плотное полотенце','Устойчивая низкая ступень или лестница','Стена или перила для равновесия','Место на полу и для ходьбы'];
+const QUIZ_FIT_HOME_EXACT={
+ fit_nov_2_b_nobar_b32_s2:'incline stick',
+ fit_nov_3_b_nobar_b36_s2:'incline stick',
+ loss_nov_3_b_nobar_b36_s2:'incline',
+ str_nov_3_b_nobar_b36_s2:'incline',
+ mass_nov_3_b_nobar_b36_s2:'',
+ mass_mid_4_b_nobar_b36_s2:'chair stick'
+};
+const QUIZ_FIT_HOME_STATIONS={
+ incline:'Стена или высокая неподвижная опора для отжиманий, не стул',
+ chair:'Устойчивый стул или скамья для обратных отжиманий',
+ stick:QUIZ_FIT_GYM_STATIONS.stick
+};
+function quizFitRow(q){return q&&QUIZ_FIT_PILOT.find(([key])=>key===blockKey(q))}
+function quizFitNeedsCross(row){return !!row&&(QUIZ_FIT_GYM_EXACT[row[1]]||'').split(' ').includes('cross')}
+function quizFitNeedsStick(row){
+ if(!row)return false;
+ return (QUIZ_FIT_GYM_EXACT[row[1]]??QUIZ_FIT_HOME_EXACT[row[1]]??'').split(' ').includes('stick');
+}
+function quizFitEquipment(row){
+ if(!row)return [];
+ const [,id,kit,anchor,machines]=row;
+ if(kit.startsWith('gym')){
+  const extra=QUIZ_FIT_GYM_EXACT[id];if(!extra)return [];
+  return QUIZ_FIT_GYM_COMMON.concat(extra.split(' ').concat([...machines]).map(k=>QUIZ_FIT_GYM_STATIONS[k]));
+ }
+ const extra=QUIZ_FIT_HOME_EXACT[id];if(typeof extra!=='string')return [];
+ return QUIZ_FIT_HOME_COMMON.concat(extra?extra.split(' ').map(k=>QUIZ_FIT_HOME_STATIONS[k]):[],
+  kit==='homeSlide'?['Гладкий пол с полотенцем или слайдеры']:[],
+  anchor?['Надёжное закрепление полотенца для тяги']:[]);
+}
+function quizFitEquipmentHTML(row,id,opened=false){
+ const list=quizFitEquipment(row);if(!list.length)return '';
+ return `<details class="qfilter-wide" id="${id}"${opened?' open':''}><summary><b>Оборудование для всех тренировок этого плана</b></summary><ul>${list.map(name=>`<li>${esc(catalogT(name))}</li>`).join('')}</ul></details>`;
+}
+function quizFitPolicyRow(id,kit){
+ return QUIZ_FIT_PILOT.find(([,bid,type])=>bid===id&&type===kit)||null;
+}
+function quizFitStoredRow(b){return quizFitPolicyRow(b?.id,b?.fitKit)}
+function quizFitPolicyEvidence(state){
+ return !!(state?.prof&&Object.hasOwn(state.prof,'fitPolicy')||state?.block&&
+  ['fitKit','fitNoJump','fitNeedsReview'].some(k=>Object.hasOwn(state.block,k)));
+}
+function quizFitPolicyRead(state){
+ const p=state?.prof?.fitPolicy,row=quizFitPolicyRow(state?.block?.id,p?.kit);
+ if(!row||p.v!==1||Object.keys(p).some(k=>!['v','assignment','blockId','kit','noJump'].includes(k))||p.blockId!==row[1]||typeof p.assignment!=='string'||!/^[a-z0-9-]{12,80}$/.test(p.assignment)||
+  typeof p.noJump!=='boolean'||p.noJump&&!starterLowImpactAvailable(row[1]))return null;
+ return {p,row};
+}
+function quizFitPolicyStrict(state){
+ const p=quizFitPolicyRead(state);
+ return p?p.p.noJump:state?.block?.fitNoJump===1;
+}
+function quizFitExerciseIds(day){
+ return day.items.map(it=>it.exId).concat(day.wu?wuRows(day.wu).map(x=>x.id):[],day.cd?cdRows(day.cd).map(x=>x.id):[]).filter(Boolean);
+}
+function quizFitPolicyAssess(state){
+ if(!quizFitPolicyEvidence(state))return {status:'legacy'};
+ const known=quizFitPolicyRead(state),strict=quizFitPolicyStrict(state);
+ const review={status:'review',strict};
+ if(!known)return review;
+ const {p,row}=known,[key,id,kit]=row,prof=state.prof,days=state.program;
+ if(blockKey(prof)!==key||state.goal!==prof.goal||+state.days!==+prof.days||prof.lim?.length||
+   !Array.isArray(days)||days.length!==(Number(prof.days)===2?32:36)||!days.every((d,i)=>d&&d.n===i+1&&Array.isArray(d.items)&&d.items.length&&d.items.every(x=>x&&typeof x.exId==='string'&&Number.isInteger(x.sets)&&x.sets>0&&['min','max','rest'].every(k=>Number.isFinite(x[k])&&x[k]>=0))))return review;
+ const root=getBlock(id);if(!root)return review;
+ const home=prof.place==='b',walk=home&&starterLowImpactAvailable(id);
+ const a={...prof,places:prof.place,...(home?{bar:'0',starterMode:walk?2:1,starterSlides:kit==='homeSlide',starterFoundation:starterFoundation(id)}:{})};
+ try{
+  const base=planFromBlock(root,a),expected=walk?starterLowImpact(base,a):base,allow=blockLimAvail(a);
+  const baseline=expected.days.map(quizFitExerciseIds);
+  const allowed=new Set(baseline.flat());
+  if(days.some((d,i)=>d.items.length!==expected.days[i].items.length||!quizFitSame(d.wu,expected.days[i].wu)||!quizFitSame(d.cd,expected.days[i].cd)||
+     quizFitExerciseIds(d).some(e=>!allowed.has(e)||!allow(e)||!blockLimOk(e,a)||(walk&&starterLowImpactIsJump(e)))))return review;
+ }catch(_){return review}
+ return {status:'ready',row,p,strict};
+}
+function quizFitPinned(A){
+ if(A){
+  const pinned=quizFitPolicyRow(A.blk,A.fitPolicyKind);
+  if(pinned)return pinned;
+  if(A.blk!==S.block?.id||A.fromTemplate||A.dayName==='Своя тренировка')return null;
+ }
+ const verified=quizFitPolicyRead(S);
+ return verified?.row||null;
+}
+function quizFitHomeModeFor(row){return row&&row[2].startsWith('home')?(starterLowImpactAvailable(row[1])?2:1):0}
+function quizFitStable(v){
+ if(Array.isArray(v))return v.map(quizFitStable);
+ if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,quizFitStable(v[k])]));
+ return v;
+}
+function quizFitSame(a,b){return JSON.stringify(quizFitStable(a))===JSON.stringify(quizFitStable(b))}
+function quizFitDistinctLegacy(L,R){
+ const id=R.block?.id, before=L.prof, after=R.prof;
+ // A timestamp or different workout bytes do not prove that the user changed assignments.
+ // Legacy has no assignment nonce: require a known, different block AND distinct matching profile.
+ if(typeof id!=='string'||id===L.block?.id||!before||!after||blockKey(before)===blockKey(after)||
+   !Array.isArray(R.program)||R.goal!==after.goal||+R.days!==+after.days)return false;
+ const block=getBlock(id);
+ return !!(block?.id===id&&block.goal===after.goal&&block.level===after.level&&
+  +block.days_per_week===+after.days&&block.place===after.place&&
+  (after.place!=='b'||block.pullup_bar===(blockPlace(after)==='b_bar'))&&block.workouts?.length===R.program.length);
+}
+function quizFitSyncPlan(L,R,preferLocal){
+ if(!quizFitPolicyEvidence(L)&&!quizFitPolicyEvidence(R))return null;
+ if(preferLocal)return null;
+ const l=quizFitPolicyAssess(L),r=quizFitPolicyAssess(R);
+ const same=!!L.block?.id&&L.block.id===R.block?.id;
+ const hasCurrent=Array.isArray(L.program)&&L.program.length>0;
+ // A compatible normalized copy can safely update the cursor and keep this exact local policy.
+ // With different workouts, a missing policy is not consent to replace or loosen the assignment.
+ if(same&&l.strict&&(r.status!=='ready'||(!r.p.noJump&&(!l.p||l.p.assignment===r.p.assignment)))){
+  if(l.status==='ready'&&!quizFitPolicyRead(R)&&quizFitSame(L.program,R.program))
+   return {...R,prof:{...L.prof},block:{...R.block,fitKit:l.p.kit,fitNoJump:1,starterMode:2}};
+  return L;
+ }
+ if(r.status==='review'&&hasCurrent)return L;
+ if(r.status==='ready')return R;
+ if(r.status==='legacy'&&quizFitPolicyEvidence(L)){
+  // History is already merged independently. Without proof of a distinct assignment,
+  // retain known strict local choices even if the incoming legacy ID or policy disappeared.
+  if(l.strict)return quizFitDistinctLegacy(L,R)?R:L;
+  if(!same&&Array.isArray(R.program)&&R.prof)return R;
+  return L;
+ }
+ return null;
+}
+function quizFitPinnedContext(A,a){
+ const row=quizFitPinned(A);if(!row)return a;
+ const gym=row[2].startsWith('gym');
+ return {...a,fitPinned:row[1],place:gym?'g':'b',places:gym?'g':'b'};
+}
+function quizFitEquipmentMismatch(row=quizFitPinned(null)){
+ if(!row||typeof eqPlaces!=='function')return false;
+ return !eqPlaces().includes(row[2].startsWith('gym')?'g':'b');
+}
+function quizFitWorkoutKitHTML(){
+ const row=quizFitPinned(null);
+ if(quizFitPolicyEvidence(S)&&quizFitPolicyAssess(S).status==='review')return '<section class="card" id="qfit-workout-kit"><p role="status">Не удалось подтвердить условия этой программы. Подбери и подтверди программу заново. История тренировок сохранится.</p><button class="full" id="qfit-rematch">Подобрать заново</button></section>';
+ if(!row)return '';
+ const gym=row[2].startsWith('gym'),profile=typeof eqActive==='function'?eqActive():null,blocked=quizFitEquipmentMismatch(row);
+ return `<section class="card" id="qfit-workout-kit"><b>Закреплённое оборудование программы:</b> <b>${gym?'Зал':'Дом без турника'}</b>
+ ${quizFitEquipmentHTML(row,'qfit-saved-kit')}
+ ${blocked?`<p id="qfit-equipment-mismatch" role="status"><span>Активный профиль оборудования:</span> <b>${esc(profile?.name||'')}</b>. <span>С этим профилем тренировку не начать, пока не выберешь подходящее оснащение.</span></p>
+ <button class="full" id="qfit-switch-kit">${gym?'Выбрать профиль зала':'Выбрать профиль домашней программы'}</button>`:''}
+ <button class="full" id="qfit-rematch" style="margin-top:8px">Подобрать заново</button></section>`;
+}
+function quizFitBindWorkoutKit(){
+ const re=$('#qfit-rematch');if(re)re.onclick=()=>openQuestionnaire('today');
+ const sw=$('#qfit-switch-kit');if(sw)sw.onclick=()=>{const row=quizFitPinned(null);if(!row||S.active)return;
+  eqSetActive(row[2].startsWith('gym')?'gym':'body');go('today')};
+}
+function quizFitReplacement(a,id){
+ if(!a?.fitPinned)return true;
+ // Only offer other movements already present in the verified program's original inventory.
+ const b=getBlock(a.fitPinned);
+ return !!b?.workouts?.some(w=>(w.items||[]).some(it=>resolveExId(it.exId)===id));
+}
+function quizFitApply(pr,result){
+ if(programChangeBlocked())return;
+ if(!quizFitPilot(pr.a)||result.status!=='match'||result.gen.blockId!==result.row[1]||!result.gen.days.length)return;
+ if(S.program&&!confirm('Заменить текущую программу? История тренировок сохранится.'))return;
+ const {fitKit,fitNoJump,fitAnchor,fitWarmKit,fitCross,fitGearSet,variant,daysAsked,...prof}=pr.a;
+ const prior=S;
+ prof.fitPolicy={v:1,assignment:(typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function')?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),blockId:result.gen.blockId,kit:result.row[2],noJump:fitNoJump==='1'};
+ const block={id:result.gen.blockId,next:0,passAt:Date.now(),fitKit:result.row[2]};
+ if(prof.place==='b')block.starterMode=result.walk?2:1;
+ if(fitNoJump==='1')block.fitNoJump=1;
+ S={...S,prof,goal:prof.goal,days:prof.days,program:result.gen.days,progName:pr.name,why:result.gen.why,next:0,block,limSeen:1,obDone:1,obOffer:2};
+ // Persist the exact programme and its matching restrictions together; never leave a new plan with the old block on failure.
+ if(!save()){S=prior;toast('Не удалось сохранить программу. Текущая программа не изменена.');return}
+ Q=null;
+ if(typeof cacheBlockFile==='function')cacheBlockFile(block.id);
+ toast('Программа выбрана 💪');go('today');
+}
+function quizFitMatch(q){
+ if(!q||![2,3,4].includes(+q.days))return {status:'NO_APPROVED_PROFILE'};
+ if(q.fitNoJump==='unknown')return {status:'POLICY_CONFIRMATION'};
+ if(q.fitNoJump==='1'&&q.place!=='b')return {status:'NO_JUMP_SCOPE'};
+ if(q.lim?.length)return {status:'RESTRICTION_NOT_COVERED'}; // awaiting a separately validated matrix, never drop a constraint
+ if(q.acc&&q.acc!=='none')return {status:'ACCENT_NOT_COVERED'};
+ const row=quizFitRow(q);if(!row)return {status:'NO_APPROVED_PROFILE'};
+ const [,id,kit,needsAnchor]=row, home=q.place==='b', jumps=home&&q.fitNoJump==='1';
+ const equipped=home?(kit==='homeSlide'?q.fitKit==='home-slides':['home-basic','home-slides'].includes(q.fitKit)):q.fitKit==='gym-full';
+ if(!equipped){
+  const detail=home&&kit==='homeSlide'&&q.fitKit==='home-basic'?'Гладкий пол или слайдеры':null;
+  return {status:'EQUIPMENT_MISSING',detail};
+ }
+ if(needsAnchor&&q.fitAnchor!=='1')return {status:'EQUIPMENT_MISSING',detail:'Также нужна неподвижная опора для тяги с полотенцем.'};
+ if(quizFitNeedsStick(row)&&q.fitWarmKit!=='1')return {status:'EQUIPMENT_MISSING',detail:QUIZ_FIT_GYM_STATIONS.stick};
+ if(quizFitNeedsCross(row)&&q.fitCross!=='1')return {status:'EQUIPMENT_MISSING',detail:QUIZ_FIT_GYM_STATIONS.cross};
+ if(jumps&&!starterLowImpactAvailable(id))return {status:'JUMP_REQUIRED'};
+ const b=getBlock(id);if(!b)return {status:'BLOCK_UNAVAILABLE'};
+ if(b.id!==id||b.goal!==q.goal||b.level!==q.level||+b.days_per_week!==+q.days||b.place!==q.place||
+   home&&b.pullup_bar!==false)return {status:'CONTENT_CONFLICT'};
+ const walk=home&&starterLowImpactAvailable(id);
+ const a={...q,places:q.place,...(home?{bar:'0',starterMode:walk?2:1,starterSlides:kit==='homeSlide',
+  starterFoundation:starterFoundation(id),starterBlockId:id}:{})};
+ const base=planFromBlock(b,a),gen=walk?starterLowImpact(base,a):base;
+ const feasible=blockLimAvail(a);
+ const ids=d=>d.items.map(it=>it.exId).concat(d.wu?wuRows(d.wu).map(x=>x.id):[],d.cd?cdRows(d.cd).map(x=>x.id):[]);
+ const actualStick=gen.days.some(d=>ids(d).includes('mk-broomstick-pass-throughs')),list=quizFitEquipment(row);
+ if(!list.length||list.some(x=>typeof x!=='string')||actualStick!==quizFitNeedsStick(row)||!gen.days.length||gen.days.some(d=>!d.items.length||d.limWarn?.some(w=>!w.to)||
+  ids(d).some(id=>id&&(!feasible(id)||!blockLimOk(id,a)||(walk&&starterLowImpactIsJump(id))))))return {status:'CONTENT_CONFLICT'};
+ return {status:'match',gen,row,walk,needsAnchor};
+}
+
 function questionnaireSeed(){
  const p=S.prof||{},pick=(key,fallback)=>p[key]==null?fallback:p[key];
  const place=pick('place',(typeof eqPrimaryPlace==='function'&&eqPrimaryPlace())||'g');
  return {goal:pick('goal',S.goal||'mass'),sex:pick('sex','m'),level:pick('level','mid'),
   days:pick('days',S.days||3),len:pick('len',60),place:place==='d'?'b':place,bar:pick('bar','0'),acc:pick('acc','none'),
   prio:Array.isArray(p.prio)?p.prio.slice():[],lim:Array.isArray(p.lim)?p.lim.slice():[],
+  ...(quizFitEnabled()&&quizFitPolicyEvidence(S)?{fitGearSet:true,...(quizFitPolicyStrict(S)?{fitNoJump:'1'}:quizFitPolicyAssess(S).status==='review'?{fitNoJump:'unknown'}:{})}:{}),
   ...(p.variant?{variant:p.variant}:{}),...(typeof quizDaysAsked==='function'?quizDaysAsked():{})};
 }
 function openQuestionnaire(from,field){
@@ -365,7 +643,9 @@ function quizLen(filter,blocks=typeof blocksEnabled==='function'&&blocksEnabled(
  delete Q.lenLabel;return quizLenOld(filter)
 }
 function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();if(Q.bar==null)Q.bar='0';if(Q.acc==null)Q.acc='none';if(Q.place==='d')Q.place='b';
- const blocks=typeof blocksEnabled==='function'&&blocksEnabled();
+ const blocks=typeof blocksEnabled==='function'&&blocksEnabled(),fitEnabled=quizFitEnabled(),fitPilot=quizFitPilot(Q);
+ const fitNoJumpVisible=fitEnabled&&(Q.fitNoJump==='1'||Q.fitNoJump==='unknown'||fitPilot&&Q.place==='b');
+ const fitStatusVisible=fitEnabled;
  if(blocks)Q.prio=[];
  const options={
    lim:[['s','Спина'],['k','Колени'],['p','Плечи']],
@@ -373,12 +653,12 @@ function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();
  };
  const localize=s=>typeof tr==='function'?tr(s):s;
  const selected=k=>options[k].filter(([v])=>Q[k].includes(v)).map(([,label])=>localize(label)).join(' · ')||localize('Не выбрано');
- const filter=(t,k,opts,wide)=>`<label class="qfilter${wide?' qfilter-wide':''}" for="qf-${k}"><span>${t}</span><select id="qf-${k}" data-qfilter="${k}">${opts.map(([v,l])=>`<option value="${esc(v)}"${String(Q[k])===String(v)?' selected':''}>${esc(l)}</option>`).join('')}</select></label>`;
+ const filter=(t,k,opts,wide)=>`<label class="qfilter${wide?' qfilter-wide':''}" for="qf-${k}"><span>${t}</span><select id="qf-${k}" data-qfilter="${k}">${opts.map(([v,l])=>`<option value="${esc(v)}"${String(Q[k]??(['fitNoJump','fitAnchor','fitWarmKit','fitCross'].includes(k)?'0':''))===String(v)?' selected':''}>${esc(l)}</option>`).join('')}</select></label>`;
  const multi=(k,title,hint)=>`<details id="qf-${k}" class="qfilter-multi qfilter-wide">
    <summary><span>${title}</span><span id="qfs-${k}" class="qfilter-selection" aria-live="polite">${esc(selected(k))}</span></summary>
    <div class="qfilter-options"><p class="mut">${hint}</p>${options[k].map(([v,l],i)=>`<label for="qf-${k}-${i}"><input id="qf-${k}-${i}" type="checkbox" data-qmulti="${k}" value="${esc(v)}"${Q[k].includes(v)?' checked':''}> <span>${l}</span></label>`).join('')}</div></details>`;
  app.innerHTML=`<button type="button" class="pri full program-action" id="qcat">Готовые программы</button>
- <p class="mut">Ответь на вопросы — программа составится по данным научных исследований.</p>
+ <p class="mut">${fitPilot?"Выбери параметры. Покажем только программу, которая им соответствует.":"Ответь на вопросы — программа составится по данным научных исследований."}</p>
  <section class="card qfilters" aria-labelledby="qfilters-title"><h2 class="qfilter-wide" id="qfilters-title">Фильтры программы</h2>
  ${filter('Цель','goal',Object.keys(GOALS).map(id=>[id,goalName(id,Q.place)]),true)}
  ${filter('Где тренируешься','place',[['g','Тренажёрный зал'],['b','Дом']],true)}
@@ -387,13 +667,17 @@ function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();
  ${quizGrowthHint(Q)?`<p class="mut qfilter-wide" id="qgrowth">Для роста выбери 3–4 дня</p>`:''}
  ${filter('Пол','sex',[['m','Мужской'],['f','Женский']],Q.place!=='b')}
  ${Q.place==='b'?`${filter('Есть турник?','bar',[['1','Да'],['0','Нет']])}<p class="mut qfilter-wide" id="qhome">Для домашних тренировок могут понадобиться полотенце, рюкзак и устойчивая опора.</p>`:''}
+ ${fitPilot?`${quizFitEquipmentHTML(quizFitRow(Q),'qfit-inventory',true)}${filter('Доступное оборудование','fitKit',quizFitLabel(Q),true)}${quizFitNeedsStick(quizFitRow(Q))?filter('Есть палка или длинное полотенце для разминки?','fitWarmKit',[['0','Нет'],['1','Да']],true):''}${quizFitNeedsCross(quizFitRow(Q))?filter('Есть кроссовер с двумя регулируемыми блоками?','fitCross',[['0','Нет'],['1','Да']],true):''}${Q.place==='b'?filter('Есть неподвижная опора для тяги с полотенцем?','fitAnchor',[['0','Нет'],['1','Да']],true):''}`:''}
+ ${fitNoJumpVisible?filter('Без прыжков','fitNoJump',[...(Q.fitNoJump==='unknown'?[['unknown','Требуется подтверждение']]:[]),['0','Необязательно'],['1','Обязательно']],true):''}
  ${blocks?filter('Акцент','acc',[['none','Нет'],['back','Спина'],['arms','Руки'],['glutes','Ягодицы и ноги'],['abs','Пресс']],true):multi('prio','Приоритетные мышцы','Можно выбрать несколько вариантов.')}
- ${multi('lim','Ограничения','Заменим рискованные упражнения.')}
+ ${multi('lim','Ограничения',fitPilot?'Если точного варианта нет, программа не будет предложена.':'Заменим рискованные упражнения.')}
  <h3 class="qfilter-wide" id="qf-optional">Вес и возраст (необязательно)</h3>
  <label class="qfilter" for="bwkg"><span>Вес тела, кг</span><input type="number" id="bwkg" inputmode="decimal" step="0.1" min="30" max="300" placeholder="не указан" value="${esc(S.weightKg||'')}"></label>
  <label class="qfilter" for="agey"><span>Возраст</span><input type="number" id="agey" inputmode="numeric" step="1" min="14" max="100" placeholder="не указан" value="${esc(S.age||'')}"></label>
  <p class="mut qfilter-wide">Вес помогает оценить калории, возраст нужен для пульсовых зон. Эти данные сохраняются отдельно от программы.</p>
- ${quizLen(filter,blocks)}</section>
+ ${fitPilot?'<p class="mut qfilter-wide">Длительность покажем для найденного варианта.</p>':quizLen(filter,blocks)}</section>
+ ${fitStatusVisible?'<p class="card" role="status" id="qfit-status" hidden></p>':''}
+ ${fitEnabled&&!fitPilot&&Q.fitGearSet?'<div id="qfit-reverify"><p class="mut">Подтверждённое оборудование относится к прежнему выбору. Для этого графика оно ещё не проверено.</p><button type="button" class="full" id="qfit-reset-gear">Сбросить подтверждение оборудования</button></div>':''}
  <div class="program-actions">
  <button type="button" class="pri full program-action" id="qgo">Подобрать программу</button>
  ${QBack!=='catalog'?'<button type="button" class="full" id="qback">← Назад</button>':''}</div>`;
@@ -405,16 +689,34 @@ function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();
  };
  app.querySelectorAll('[data-qfilter]').forEach(el=>el.onchange=()=>{
    const k=el.dataset.qfilter;
-   Q[k]=['days','len'].includes(k)?+el.value:el.value;redraw(el);
+   if(fitEnabled&&((k==='place'&&Q.place!==el.value)||['goal','level','days','bar'].includes(k))){delete Q.fitKit;delete Q.fitAnchor;delete Q.fitWarmKit;delete Q.fitCross}
+   Q[k]=['days','len'].includes(k)?+el.value:el.value;
+   if(fitEnabled&&['fitKit','fitAnchor','fitWarmKit','fitCross'].includes(k))Q.fitGearSet=!!(Q.fitKit||Q.fitAnchor==='1'||Q.fitWarmKit==='1'||Q.fitCross==='1');
+   redraw(el);
  });
  app.querySelectorAll('[data-qmulti]').forEach(el=>el.onchange=()=>{
    const k=el.dataset.qmulti,v=el.value;
    Q[k]=el.checked?[...new Set([...Q[k],v])]:Q[k].filter(x=>x!==v);
-   if(blocks)$('#qfs-'+k).textContent=selected(k);else redraw(el);
+   if(blocks){$('#qfs-'+k).textContent=selected(k);const status=$('#qfit-status');if(status)status.hidden=true}else redraw(el);
  });
  $('#bwkg').onchange=e=>saveQuestionnaireMeasure(e.target,'weightKg','weightAsked',30,300,'Вес: от 30 до 300 кг',10);
  $('#agey').onchange=e=>saveQuestionnaireMeasure(e.target,'age','ageAsked',14,100,'Возраст: от 14 до 100 лет',1);
- $('#qcat').onclick=()=>leaveQuestionnaire('catalog');$('#qgo').onclick=()=>{preview({name:'Моя программа: '+goalName(Q.goal,Q.place),desc:`${LVN[Q.level]} · ${PLN[Q.place]}${Q.place==='b'?(String(Q.bar)==='1'?' · с турником':' · без турника'):''} · ${Q.days}×${Q.lenLabel||Q.len+' мин'}`,a:{...Q}},'quiz')};
+ const resetFitGear=$('#qfit-reset-gear');if(fitEnabled&&resetFitGear)resetFitGear.onclick=()=>{delete Q.fitKit;delete Q.fitAnchor;delete Q.fitWarmKit;delete Q.fitCross;delete Q.fitGearSet;redraw(resetFitGear)};
+ $('#qcat').onclick=()=>leaveQuestionnaire('catalog');$('#qgo').onclick=()=>{
+  const a={...Q},name='Моя программа: '+goalName(a.goal,a.place);
+  if(!fitPilot&&fitEnabled&&quizFitStrictLegacy(a)){
+   const status=$('#qfit-status');status.hidden=false;
+   status.textContent=catalogT(QUIZ_FIT_MESSAGE[a.fitNoJump==='1'?'NO_JUMP_SCOPE':a.fitNoJump==='unknown'?'POLICY_CONFIRMATION':'NO_VERIFIED_STRICT_SCOPE']);return;
+  }
+  if(fitPilot){
+   const result=quizFitMatch(a);
+   if(result.status!=='match'){const status=$('#qfit-status');status.hidden=false;status.textContent=catalogT(QUIZ_FIT_MESSAGE[result.status])+(result.detail?' '+catalogT(result.detail):'');return}
+   a.lenLabel=result.gen.timeLabel;const mins=a.lenLabel.match(/\d+/g);if(mins?.length)a.len=+mins.at(-1);
+   return preview({name,desc:'Предпросмотр подбора',a,fitPreview:result},'quiz');
+  }
+  delete a.fitKit;delete a.fitNoJump;delete a.fitAnchor;delete a.fitWarmKit;delete a.fitCross;delete a.fitGearSet; // prototype choices do not leak into legacy 5/6-day profiles
+  preview({name,desc:`${LVN[a.level]} · ${PLN[a.place]}${a.place==='b'?(String(a.bar)==='1'?' · с турником':' · без турника'):''} · ${a.days}×${a.lenLabel||a.len+' мин'}`,a},'quiz')
+ };
  if(QBack!=='catalog')$('#qback').onclick=()=>leaveQuestionnaire()}
 function dayWeek(d){if(d&&d.week)return d.week;const m=/^Неделя (\d+)/.exec(d&&d.name||'');return m?+m[1]:0}
 function dayTitle(d){return String(d&&d.name||'').replace(/^Неделя \d+ · /,'')}
@@ -452,13 +754,14 @@ function preview(pr,back){
   if(!b||typeof planFromBlock!=='function')return toast(catalogT('Не удалось открыть программу. Попробуй ещё раз.'));
   gen=planFromBlock(b,starterHomeContext(pr.blockId,1,pr.a));
   if(gen.blockId!==pr.blockId||!gen.days.length)return toast(catalogT('Не удалось открыть программу. Попробуй ещё раз.'));
- }else gen=generate(pr.a);
+ }else if(pr.fitPreview&&back==='quiz'&&quizFitPilot(pr.a))gen=pr.fitPreview.gen;
+ else gen=generate(pr.a);
  PV={pr,back,gen};
  if(pr.starter&&typeof starterLowImpact==='function'&&starterLowImpactAvailable(pr.blockId)){
   PV.starterBase=gen;
   if(starterFoundation(pr.blockId)){PV.noJump=true;PV.gen=starterLowImpact(gen,pr.a)}
  }
- view='preview';renderPreview()}
+ view='preview';renderPreview();if(pr.fitPreview&&typeof scrollTo==='function')scrollTo(0,0)}
 function renderPreview(){const{pr,gen}=PV,a=pr.a;$('#title').textContent='Программа';$('#nav').classList.add('hidden');
  const refs=[...new Set(gen.why.flatMap(w=>w[1]))],summary=PV.back==='catalog'&&!pr.starter?catalogSummary(pr):'';
  const desc=PV.noJump&&starterBaseId(pr.blockId)==='loss_nov_3_b_nobar_b36'?'Совмещай силовые упражнения на всё тело с кардио.':pr.desc;
@@ -466,10 +769,11 @@ function renderPreview(){const{pr,gen}=PV,a=pr.a;$('#title').textContent='Про
   <label for="starter-no-jump"><input type="checkbox" id="starter-no-jump" aria-describedby="starter-no-jump-tip"${PV.noJump?' checked':''}> <span>Без прыжков</span></label>
   <p class="mut" id="starter-no-jump-tip">В разминке и кардио вместо прыжков будет ходьба. Время не изменится.</p></div>`:'';
  app.innerHTML=`<div class="card"><h2 style="margin-top:0">${esc(pr.name)}</h2><div class="mut">${esc(pr.starter?catalogT(desc):desc)}</div><div style="margin-top:8px">${tags(a,pr.starter)}</div>${pr.starter?catalogStarterInfo(pr):''}${summary?`<p class="mut" id="catalog-preview-summary">${esc(summary)}</p>`:''}${gen.timeLabel&&!pr.starter?`<p class="mut" style="margin-bottom:0">Реальное время с разминкой и заминкой: ${esc(gen.timeLabel)}${gen.shorter?' — тренировка короче выбранного времени: объём новичка не раздуваем.':''}</p>`:''}${gen.advice?`<p class="mut">${esc(gen.advice)}</p>`:''}${jumpOption}${pr.blockId==='str_nov_3_b_nobar_b36_s2'?`<p class="mut" id="starter-strength-press-path">${esc(catalogT(STARTER_STRENGTH_PRESS_PATH))}</p>`:''}</div>
- ${gen.days.length>4?'<p class="mut">Нажми на тренировку, чтобы открыть упражнения.</p>':''}${gen.days.map((d,di)=>`${weekHead(gen.days,di)}<details class="card dayc"${gen.days.length<=4||di===PV.open?' open':''} data-di="${di}"><summary><b>${esc(workoutLabel(d,di))}</b> <span class="mut">≈ ${dayMin(d,a)} мин · ${d.items.length} упражн.</span></summary>${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d):''}${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,a).min} мин</span></summary>${warmHTML(warmPlan(d,a))}</details>`}${d.items.map((it,ii)=>`<div class="li"><span class="grow">${esc(exBy(it.exId).name)}</span>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span>${starterSwapAvailable(it.exId,pr.starter?starterHomeContext(pr.blockId,PV.noJump?2:1,a):a)?`<button class="sm" data-sw="${di},${ii}" aria-label="Заменить">⇄</button>`:''}</div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}</details>`).join('')}
+ ${pr.fitPreview?`<section class="card" id="qfit-why"><b>Почему подошла программа</b><p>Совпадают цель, опыт, частота, место и оснащение.</p>${quizFitEquipmentHTML(pr.fitPreview.row,'qfit-preview-kit')}${pr.fitPreview.walk?'<p>Без прыжков: в разминке и кардио используется ходьба.</p>':''}<p>Текущая программа изменится только после подтверждения.</p><button class="pri full" id="pstart">Выбрать эту программу</button><button class="full" id="pback" style="margin-top:8px">Изменить фильтры</button></section>`:''}
+ ${gen.days.length>4?'<p class="mut">Нажми на тренировку, чтобы открыть упражнения.</p>':''}${gen.days.map((d,di)=>`${weekHead(gen.days,di)}<details class="card dayc"${gen.days.length<=4||di===PV.open?' open':''} data-di="${di}"><summary><b>${esc(workoutLabel(d,di))}</b> <span class="mut">≈ ${dayMin(d,a)} мин · ${d.items.length} упражн.</span></summary>${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d):''}${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,a).min} мин</span></summary>${warmHTML(warmPlan(d,a))}</details>`}${d.items.map((it,ii)=>`<div class="li"><span class="grow">${esc(exBy(it.exId).name)}</span>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span>${!pr.fitPreview&&starterSwapAvailable(it.exId,pr.starter?starterHomeContext(pr.blockId,PV.noJump?2:1,a):a)?`<button class="sm" data-sw="${di},${ii}" aria-label="Заменить">⇄</button>`:''}</div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}</details>`).join('')}
  <h2>Почему программа построена так</h2><div class="card">${gen.why.map(([t,r])=>`<p style="margin:6px 0">• ${t} ${r.length?`<span class="mut">${r.map(k=>'['+(refs.indexOf(k)+1)+']').join('')}</span>`:''}</p>`).join('')}
  <div class="mut" style="font-size:12px;margin-top:10px">${refs.map((k,i)=>`<p>[${i+1}] ${SRC[k]}</p>`).join('')}</div></div>
- <button class="pri full" id="pstart">Начать программу</button><button class="full" id="pback" style="margin:8px 0 20px">← Назад</button>`;
+ ${pr.fitPreview?'':'<button class="pri full" id="pstart">Начать программу</button><button class="full" id="pback" style="margin:8px 0 20px">← Назад</button>'}`;
  const noJump=$('#starter-no-jump');
  if(PV.starterBase&&noJump)noJump.onchange=()=>{const y=scrollY;PV.noJump=noJump.checked;
   PV.gen=PV.noJump?starterLowImpact(PV.starterBase,a):PV.starterBase;renderPreview();
@@ -484,7 +788,8 @@ function renderPreview(){const{pr,gen}=PV,a=pr.a;$('#title').textContent='Про
   });
  });
  $('#pback').onclick=()=>{$('#nav').classList.remove('hidden');go(PV.back)};
- $('#pstart').onclick=()=>{if(programChangeBlocked())return;if(S.program&&!confirm('Заменить текущую программу? История тренировок сохранится.'))return;
+ if(pr.fitPreview)$('#pstart').onclick=()=>quizFitApply(pr,pr.fitPreview);
+ else $('#pstart').onclick=()=>{if(programChangeBlocked())return;if(S.program&&!confirm('Заменить текущую программу? История тренировок сохранится.'))return;
   S.prof=a;if(PV.back==='quiz'){S.limSeen=1;S.obDone=1;S.obOffer=2;Q=null}S.goal=a.goal;S.days=a.days;S.program=gen.days;S.progName=pr.name;S.why=gen.why;S.next=0;if(typeof eqOnProgramApplied==='function'&&!(pr.starter&&starterHomeMode(pr.blockId,1)))eqOnProgramApplied(a);save();toast('Программа выбрана 💪');$('#nav').classList.remove('hidden');go('today')}}
 const tags=(a,starter)=>[catalogT(goalName(a.goal,a.place)),catalogT(LVN[a.level]),...(starter?[]:[a.days+catalogT('×/нед'),catalogDur(a.lenLabel||a.len+' мин')]),catalogT(starter&&a.place==='b'?'Дома без турника':PLN[a.place]),...(a.prio||[]).map(p=>'★ '+catalogT(p)),...(a.acc&&typeof ACC_RU!=='undefined'&&ACC_RU[a.acc]?['★ '+catalogT(ACC_RU[a.acc])]:[]),...(a.lim||[]).map(l=>'⚠ '+catalogT(LIMN[l]))].map(t=>`<span class="badge">${esc(t)}</span>`).join('');
 function catalog(){$('#title').textContent='Готовые программы';const F=catF,first=!S.goal&&!(S.program&&S.program.length);
@@ -553,29 +858,34 @@ function dayDone(i){const p=S.program[i];if(!p)return false;if(typeof blockActiv
  return (S.workouts||[]).some(w=>w.dayIdx===i&&w.dayName===p.name&&Date.now()-w.start<7*864e5)}
 function dayDue(){if(!S.program||!S.program.length)return 0;if(typeof blockActive==='function'&&blockActive())return Math.min(S.block.next|0,S.program.length-1);const n=S.program.length;return(((S.next||0)%n)+n)%n}
 function dayRowLabel(p,i){const d=typeof eqAdaptDay==='function'?eqAdaptDay(p):p;const mins=typeof dayMin==='function'?dayMin(d):0;return esc(workoutLabel(p,i))+(mins?` · ≈ ${mins} мин`:'')}
-function dayStartHTML(due){const skip=typeof blockActive==='function'&&blockActive()?`<button class="full" id="blk-skip" style="margin:0 0 12px">Пропустить тренировку</button>`:'';return`<button class="pri full wstart" id="start" style="margin:8px 0 12px">▶ Начать тренировку</button>${skip}`}
+function dayStartHTML(due){const skip=typeof blockActive==='function'&&blockActive()?`<button class="full" id="blk-skip" style="margin:0 0 12px">Пропустить тренировку</button>`:'';return`<button class="pri full wstart" id="start" ${quizFitEquipmentMismatch()?'disabled aria-describedby="qfit-equipment-mismatch"':''} style="margin:8px 0 12px">▶ Начать тренировку</button>${skip}`}
 // v150: Start is under the title so the open card shows it without scrolling.
 // Skip stays at the bottom, after the exercise list, so it is not beside Start.
 function todayOpenCardHTML(sel){const d0=S.program[sel],d=typeof eqAdaptDay==='function'?eqAdaptDay(d0):d0,mins=dayMin(d),due=dayDue();
  const skip=sel===due&&typeof blockActive==='function'&&blockActive()?'<button class="full" id="blk-skip" style="margin-top:8px">Пропустить тренировку</button>':'';
  return`<div class="card"><button class="sm" id="tback" style="margin-bottom:8px">← К списку тренировок</button><div class="mut">${goalName(S.goal,S.prof&&S.prof.place)} · ${S.days}× в неделю</div><h2 style="margin-top:6px">${esc(workoutLabel(d,sel))}</h2><div class="mut">${sel===due?'По плану сегодня':'Выбранный день'} · ≈ ${mins} мин · ${d.items.length} упражн.</div>${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d0):''}
- <button class="pri full wstart" id="start" style="margin:8px 0 12px">▶ Начать тренировку</button>
+ <button class="pri full wstart" id="start" ${quizFitEquipmentMismatch()?'disabled aria-describedby="qfit-equipment-mismatch"':''} style="margin:8px 0 12px">▶ Начать тренировку</button>
  ${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,S.prof).min} мин</span></summary>${warmHTML(warmPlan(d,S.prof))}</details>`}${d.items.map((it,ii)=>`<div class="li exo" data-exo="m,${ii}">${animShot(it.exId)}<div class="grow">${esc(exBy(it.exId).name)}${hint(it)}</div>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span></div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}
  ${skip}</div>`}
-function todayBind(sel){const due=dayDue();const st=$('#start');if(st)st.onclick=()=>startW(TOPEN?sel:due);const tb=$('#tback');if(tb)tb.onclick=()=>today();dayListBind();const sk=$('#blk-skip');if(sk)sk.onclick=()=>{if(typeof skipBlockWorkout==='function')skipBlockWorkout(S);if(typeof save==='function')save();if(typeof toast==='function')toast('Тренировка перенесена');if(typeof go==='function')go('today')}}
+function todayBind(sel){quizFitBindWorkoutKit();const due=dayDue();const st=$('#start');if(st)st.onclick=()=>startW(TOPEN?sel:due);const tb=$('#tback');if(tb)tb.onclick=()=>today();dayListBind();const sk=$('#blk-skip');if(sk)sk.onclick=()=>{if(typeof skipBlockWorkout==='function')skipBlockWorkout(S);if(typeof save==='function')save();if(typeof toast==='function')toast('Тренировка перенесена');if(typeof go==='function')go('today')}}
 function dayListHTML(sel,withStart){if(!S.program||!S.program.length)return'';const due=dayDue();const btn=(p,i)=>`<button class="full dayb${dayDone(i)?' done':''}${i===sel?' pri sel':''}" style="margin:4px 0;text-align:left;height:auto;padding:12px 14px" data-i="${i}"${i===sel?' aria-current="true"':''}>${dayDone(i)?'✓ ':''}${dayRowLabel(p,i)}</button>${withStart&&i===due?dayStartHTML(due):''}`;
  return`<h2>Все тренировки программы</h2>${S.program.map(btn).join('')}`}
 function dayListBind(){app.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{today(+b.dataset.i);scrollTo({top:0,behavior:'smooth'})})}
 let TSEL=null,TOPEN=false;
-function renderTodayScreen(pick){$('#title').textContent='Тренировки';if(!S.program||!S.program.length)return catalog();
+function renderTodayScreen(pick){$('#title').textContent='Тренировки';
+ if(quizFitPolicyEvidence(S)&&quizFitPolicyAssess(S).status==='review'){app.innerHTML=quizFitWorkoutKitHTML();quizFitBindWorkoutKit();return}
+ if(!S.program||!S.program.length)return catalog();
  TOPEN=pick!=null&&isFinite(+pick)&&+pick>=0&&!!S.program[+pick];const due=dayDue();const sel=TOPEN?+pick:due;TSEL=sel;
- if(!TOPEN)app.innerHTML=`<div class="mut">${goalName(S.goal,S.prof&&S.prof.place)} · ${S.days}× в неделю</div>${dayListHTML(sel,true)}`;
- else app.innerHTML=`${todayOpenCardHTML(sel)}${dayListHTML(sel,false)}`;
+ if(!TOPEN)app.innerHTML=quizFitWorkoutKitHTML()+`<div class="mut">${goalName(S.goal,S.prof&&S.prof.place)} · ${S.days}× в неделю</div>${dayListHTML(sel,true)}`;
+ else app.innerHTML=quizFitWorkoutKitHTML()+`${todayOpenCardHTML(sel)}${dayListHTML(sel,false)}`;
  todayBind(sel)}
-function today(sel){if(!S.program||!S.program.length){$('#title').textContent='Тренировки';return catalog()}return renderTodayScreen(sel)}
-function startW(i){const src=S.program[i],d=typeof blockNoBarSavedDay==='function'?blockNoBarSavedDay(src):src;const tw=!!(d.wu&&typeof wuRows==='function');S.active={id:'w'+Date.now(),start:Date.now(),dayIdx:i,dayName:d.name,n:dayNum(d,i),blk:typeof blockActive==='function'&&blockActive()?S.block.id:undefined,notes:'',warm:tw?{t:1,wu:d.wu,c:wuRows(d.wu).map(()=>false)}:(()=>{const P=warmPlan(d,S.prof);return{P,c:warmItems(P).map(()=>false)}})(),cool:d.cd&&typeof cdRows==='function'?{cd:d.cd,c:cdRows(d.cd).map(()=>false)}:null,
+function today(sel){if(!quizFitPolicyEvidence(S)&&(!S.program||!S.program.length)){$('#title').textContent='Тренировки';return catalog()}return renderTodayScreen(sel)}
+function startW(i){if(quizFitPolicyEvidence(S)&&quizFitPolicyAssess(S).status==='review'){go('today');return}
+ if(quizFitEquipmentMismatch()){toast('Профиль оборудования не совпадает с программой. Проверь его или подбери программу заново.');go('today');return}
+ const src=S.program[i],d=typeof blockNoBarSavedDay==='function'?blockNoBarSavedDay(src):src;const tw=!!(d.wu&&typeof wuRows==='function');S.active={id:'w'+Date.now(),start:Date.now(),dayIdx:i,dayName:d.name,n:dayNum(d,i),blk:typeof blockActive==='function'&&blockActive()?S.block.id:undefined,notes:'',warm:tw?{t:1,wu:d.wu,c:wuRows(d.wu).map(()=>false)}:(()=>{const P=warmPlan(d,S.prof);return{P,c:warmItems(P).map(()=>false)}})(),cool:d.cd&&typeof cdRows==='function'?{cd:d.cd,c:cdRows(d.cd).map(()=>false)}:null,
  items:d.items.map(it=>{const l=S.autoW!==false?lastSets(it.exId):null;return{exId:it.exId,ns:it.sets,rest:it.rest,min:it.min,max:it.max,sec:it.sec?1:0,sets:Array.from({length:it.sets},(_,k)=>{const p=l&&(l[k]||l[l.length-1]);return{w:p?p.w:'',r:p?p.r:it.max,pf:!!p,done:false}})}})};
- const mode=S.block&&starterHomeMode(S.active.blk,S.block.starterMode);if(mode)S.active.starterMode=mode;
+ const fit=quizFitPinned(S.active);if(fit)S.active.fitPolicyKind=fit[2];
+ const mode=quizFitHomeModeFor(fit)||S.block&&starterHomeMode(S.active.blk,S.block.starterMode);if(mode)S.active.starterMode=mode;
  save();go('today')}
 let durInt;
 // D-235: one place that marks a set done (workout list ✓ and the exercise screen «+»): auto-weight carry-over, PR check, rest timer.
@@ -683,7 +993,7 @@ function workoutView(){const A=S.active;$('#title').textContent=historyLabel(A);
   if(!doneItems.length&&!confirm('Нет выполненных подходов. Всё равно сохранить?'))return;
   const snap=typeof healthSnap==='function'?healthSnap(A):null;A.end=snap?snap.end:Date.now();if(A.warm)A.warmDone=A.warm.c.filter(Boolean).length;delete A.warm;if(A.cool){A.coolDone=A.cool.c.filter(Boolean).length;delete A.cool}A.items=doneItems;
   if(snap&&typeof applyHealthFields==='function')applyHealthFields(A,summarizeHealth(snap,typeof healthProfile==='function'?healthProfile():{}));
-  delete A.hrSamples;delete A.starterMode;S.workouts.push(A);S.next=(A.dayIdx+1)%S.program.length;if(typeof blockOnFinished==='function')blockOnFinished(A);S.active=null;if(typeof hr!=='undefined')try{hr.disconnect()}catch(e){}save();if(typeof mzOnWorkoutFinished==='function')mzOnWorkoutFinished(A);stopTimer();clearInterval(durInt);toast('Тренировка сохранена 💪');go('history');if(typeof showWorkoutSummary==='function')showWorkoutSummary(A);else prSummary(A)}}
+  delete A.hrSamples;delete A.starterMode;delete A.fitPolicyKind;S.workouts.push(A);S.next=(A.dayIdx+1)%S.program.length;if(typeof blockOnFinished==='function')blockOnFinished(A);S.active=null;if(typeof hr!=='undefined')try{hr.disconnect()}catch(e){}save();if(typeof mzOnWorkoutFinished==='function')mzOnWorkoutFinished(A);stopTimer();clearInterval(durInt);toast('Тренировка сохранена 💪');go('history');if(typeof showWorkoutSummary==='function')showWorkoutSummary(A);else prSummary(A)}}
 function prNotes(A){const L=[];(A&&A.items||[]).forEach(it=>(it.sets||[]).forEach(s=>{if(s&&s.pr&&s.prInfo)L.push([exBy(it.exId).name,s.prInfo])}));
  const seen=new Set(),out=[];L.forEach(p=>{const k=p[0]+'\0'+(p[1].t||'');if(seen.has(k))return;seen.add(k);out.push(p)});return out}
 function prNotesHTML(L){if(!L||!L.length)return'';const t=L.length===1?'🏆 Новый рекорд':'🏆 Новые рекорды';

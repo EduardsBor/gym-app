@@ -55,7 +55,7 @@ function exHoldTick(){const h=S.exHold;if(h&&!h.paused&&h.endAt&&!h.done&&exHold
  const quiet=typeof iosWebAudio!=='undefined'&&iosWebAudio&&!foreground;
  exHoldLive=null;h.done=true;h.endAt=0;h.left=0;if(typeof save==='function')save();
  if(quiet&&typeof withoutWorkoutAudio==='function')withoutWorkoutAudio(()=>exHoldFinish(h,foreground));else exHoldFinish(h,foreground);return}exHoldPaint()}
-function exHoldToggle(){if(!S.active)exStart();const e=EXS&&exList()[EXS.pos];if(!e)return;const sec=exHoldSec(e);if(!sec)return;
+function exHoldToggle(){if(!S.active)exStart();if(!S.active)return;const e=EXS&&exList()[EXS.pos];if(!e)return;const sec=exHoldSec(e);if(!sec)return;
  let h=S.exHold;if(!h||h.key!==exHkey(e)||h.done){S.exHold={key:exHkey(e),src:e.src,i:e.i,dur:sec,endAt:Date.now()+sec*1000,paused:false,left:sec,done:false};exHoldLive=S.exHold;if(typeof save==='function')save();if(typeof armAudio==='function')armAudio(sec);exHoldPaint();return}
  if(!h.paused){h.left=exHoldLeft(h);h.paused=true;h.endAt=0;if(typeof save==='function')save();if(typeof TA!=='undefined'&&TA)TA.pause();if(typeof taEndAt!=='undefined')taEndAt=0;exHoldPaint();return}
  h.paused=false;h.endAt=Date.now()+Math.max(1,h.left||0)*1000;exHoldLive=h;if(typeof save==='function')save();if(typeof armAudio==='function')armAudio(h.left);exHoldPaint()}
@@ -113,7 +113,7 @@ function exLeave(toFinish){
 }
 if(typeof addEventListener==='function')addEventListener('popstate',()=>{if(view==='ex'&&EXS)exBack()});
 function exStop(){clearInterval(exInt);exInt=null;const v=app&&app.querySelector&&app.querySelector('#exv video.a3d');if(v&&typeof stopAnim==='function')stopAnim(v)}
-function exStart(){const{sel}=exDay();if(S.active)return;startW(sel);const L=exList();let p=L.findIndex(e=>e.src===EXS.src&&e.id===EXS.id);if(p<0)p=Math.min(EXS.pos,L.length-1);EXS.pos=p;EXS.src=L[p].src;EXS.i=L[p].i;view='ex';exView()}
+function exStart(){const{sel}=exDay();if(S.active)return;startW(sel);if(!S.active)return;const L=exList();let p=L.findIndex(e=>e.src===EXS.src&&e.id===EXS.id);if(p<0)p=Math.min(EXS.pos,L.length-1);EXS.pos=p;EXS.src=L[p].src;EXS.i=L[p].i;view='ex';exView()}
 function exDraft(e){const drafts=EXS.drafts||(EXS.drafts=Object.create(null)),key=exHkey(e);return drafts[key]||(drafts[key]={})}
 function exCancelAdvance(){
  if(!EX_ADVANCE)return;
