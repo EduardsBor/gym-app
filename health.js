@@ -31,7 +31,7 @@ var KCAL_LABEL = '≈ ккал, примерно';
 var CARDIO_MET = {
   tm: 8, bike: 6.8, ell: 5, rowm: 7, stair: 9, jump: 8, wlk: 4.3,
   'mk-treadmill-run': 8, 'mk-indoor-cycling-spin': 6.8, 'mk-elliptical': 5, 'mk-rowing-machine-steady-state': 7, 'mk-incline-treadmill-walk': 4.3,
-  'jump-rope': 11, 'air-bike': 8.8, 'ski-erg': 7
+  'shelf-level-treadmill-walk': MET_MODERATE, 'jump-rope': 11, 'air-bike': 8.8, 'ski-erg': 7
 };
 var VIGOROUS = {
   bp: 1, dbp: 1, ibp: 1, idb: 1, dip: 1, pu: 1, mch: 1, dpu: 1, cgb: 1, 'mk-parralel-bar-dips': 1, 'mk-diamond-push-ups': 1,

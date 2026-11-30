@@ -271,7 +271,7 @@ function eqEditor(){eqEnsure();const m=$('#modal');if(!m)return;m.classList.remo
  const add=$('#eqadd');if(add)add.onclick=()=>{const saved=eqSave({name:'Мой профиль',places:'d'});if(!saved){toast('Уже есть дополнительный профиль');return}toast('Профиль сохранён');eqEditor()}}
 const _eqStartW=startW;startW=function(i){_eqStartW(i);if(!S.active||S.active.fromTemplate||S.active.dayName==='Своя тренировка')return;
  const src=(S.program&&S.program[i]&&S.program[i].items)||[];const adapted=S.active.starterMode?src:eqAdaptItems(src);
- S.active.items=adapted.map(it=>{const l=S.autoW!==false?lastSets(it.exId,S.active.id):null;return{exId:it.exId,ns:it.sets,rest:it.rest,min:it.min,max:it.max,sec:it.sec?1:0,sets:Array.from({length:it.sets},(_,k)=>{const p=l&&(l[k]||l[l.length-1]);return{w:p?p.w:'',r:p?p.r:it.max,pf:!!p,done:false}})}});
+ S.active.items=adapted.map(it=>{const l=S.autoW!==false?lastSets(it.exId,S.active.id):null;return{exId:it.exId,ns:it.sets,rest:it.rest,min:it.min,max:it.max,sec:it.sec?1:0,...(it.perSide===true?{perSide:true}:{}),...shelfCoaching(it),sets:Array.from({length:it.sets},(_,k)=>{const p=l&&(l[k]||l[l.length-1]);return{w:p?p.w:'',r:p?p.r:it.max,pf:!!p,done:false}})}});
  S.active.eqProfile=S.active.starterMode?'body':eqActiveId();if(typeof save==='function')save()};
 const _eqSwap=swapModal;swapModal=function(cur,a,cb,allow){_eqSwap(cur,a&&a.places?a:Object.assign({},a||S.prof||{},{places:eqPlaces(),place:eqPrimaryPlace()}),cb,allow)};
 eqEnsure();

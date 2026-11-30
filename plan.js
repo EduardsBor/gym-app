@@ -32,10 +32,11 @@ function levelOk(id, level) {
 }
 function kneeCardio(id, lim) { return (lim || []).includes('k') && PROG.K.indexOf(id) >= 0; }
 // v1.2c / D-221: в программу попадают только упражнения с роликом MoveKit; без ролика — дыхание лёжа и быстрая ходьба только дома / своим весом.
-const NO_CLIP_OK = new Set(['walk-brisk', 'cd_breath']);
+const NO_CLIP_OK = new Set(['walk-brisk', 'cd_breath', 'shelf-level-treadmill-walk']);
 function clipOk(id, place) {
   if (typeof movekitFile !== 'function' || !!movekitFile(id)) return true;
   if (!NO_CLIP_OK.has(id)) return false;
+  if (id === 'shelf-level-treadmill-walk') return place === 'g';
   if (id === 'walk-brisk') return typeof walkBriskPlaceOk === 'function' ? walkBriskPlaceOk(place) : (place === 'd' || place === 'b');
   return true;
 }
@@ -242,7 +243,12 @@ function wuRows(wu) {
   const rows = [];
   if (wu.cardio) rows.push({ id: wu.cardio.id, n: exBy(wu.cardio.id).name, d: wu.cardio.min + ' мин', x: wu.cardio.note || '' });
   (wu.mob || []).forEach(m => rows.push({ id: m.id, n: exBy(m.id).name, d: m.dose, x: '' }));
-  (wu.ramp || []).forEach(r => rows.push({ id: r.exId, n: 'Подводящий подход: ' + exBy(r.exId).name, d: r.pct == null ? 'Лёгкий подход × ' + r.reps : r.pct + '% × ' + r.reps, x: '' }));
+  (wu.ramp || []).forEach(r => {
+    const working=r.requiresWorkingWeight&&typeof S!=='undefined'&&S.active?.items?.[0]?.exId===r.exId?+S.active.items[0].sets?.[0]?.w:0;
+    const percent=r.pct!=null&&(!r.requiresWorkingWeight||working>0);
+    rows.push({id:r.exId,n:'Подводящий подход: '+exBy(r.exId).name,d:(percent?r.pct+'%':'Лёгкий подход')+' × '+r.reps,
+      x:percent&&r.requiresWorkingWeight?'От запланированного рабочего веса':''});
+  });
   return rows;
 }
 function cdRows(cd) {
@@ -250,7 +256,10 @@ function cdRows(cd) {
   const pl = cd.pl || (typeof movekitPlace === 'function' ? movekitPlace() : 'g');
   const CAP_G = 'Без наклона или с малым наклоном, в лёгком темпе; можно на том же тренажёре, что в кардио-блоке';
   const CAP_H = 'Ходьба на месте или по комнате в лёгком темпе, дыхание спокойное';
-  if (cd.cardio) {
+  if(cd.shelfEasy){
+    rows.push({id:cd.cardio?.id||'',n:pl==='g'?'Лёгкое кардио':'Лёгкая ходьба',
+      d:cd.cardio?cd.cardio.min+' мин':'',x:cd.note||cd.cardio?.note||'',included:!cd.cardio});
+  } else if (cd.cardio) {
     const d = cd.cardio.min + ' мин', x = cd.cardio.note || '';
     // D-264: gym spin-bike cooldown → same «Лёгкое кардио» row as D-261 (clip, caption, duration kept).
     // Home walk-brisk in cooldown only → «Лёгкая ходьба»; the cardio-block name stays «Быстрая ходьба».

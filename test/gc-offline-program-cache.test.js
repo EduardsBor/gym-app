@@ -157,4 +157,15 @@ test('current app keeps a non-featured plan available through a worker cache upd
   assert.equal(contents.privateCopied,false);
   assert.equal(contents.queryCopied,false);
   assert.equal(contents.invalidCopied,false);
+  const cached = await evaluate(`(async()=>{const c=await caches.open('${expectedCacheName}');
+   return Promise.all(catalogStarters().map(async row=>{
+    const r=await c.match(blockFilePath(row.blockId));
+    return !!r&&r.ok&&(await r.json()).id===row.blockId;
+   }));
+  })()`);
+  assert.deepEqual(cached,Array(12).fill(true),'all shelf releases are precached before opening a card');
+  await evaluate(`view='catalog'; catAll=false; catF={}; catalog(); document.querySelector('[data-c="starter-fit_nov_2_b_nobar_b32"]').click()`);
+  await until(()=>evaluate('view==="preview" && !!document.getElementById("pstart")'),'offline opening of an unvisited new shelf card');
+  assert.equal(await evaluate('PV.gen.blockId'),'fit_nov_2_b_nobar_b32_s3');
+  assert.equal(await evaluate('S.workouts.length'),1,'offline preview did not alter existing history');
 });

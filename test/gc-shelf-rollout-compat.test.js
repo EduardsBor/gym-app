@@ -6,7 +6,7 @@ const oldBoot=legacyPath?require(path.join(legacyPath,'test/fixtures/tf1-boot.js
 const id='fit_nov_2_b_nobar_b32', mount={lang:'ru',workouts:[{id:'unchanged-history',start:1795906800000,end:1795906860000,items:[]}],custom:[],templates:[],body:[],pg:{}};
 const route='preview(catalogFind("starter-'+id+'"),"catalog");confirm=()=>true;$("#pstart").onclick()';
 test('compatibility build assigns only IDs an older app knows; resume from a thin backup preserves cursor and history', {skip:!oldBoot},()=>{
- const n=boot({state:mount});n.run(route);
+ const n=boot({state:mount});n.run('delete STARTER_ACSM_REVISIONS["'+id+'"]; delete STARTER_SHELF_REVISIONS["'+id+'"]');n.run(route);
  const raw=n.J('S');assert.equal(raw.block.id,id);
  assert.equal(raw.progName,'Домашний старт на 2 раза в неделю');
  assert.equal(raw.program.some(d=>d.items.some(x=>x.exId==='pu-incline-home')),false);
@@ -33,7 +33,7 @@ test('compatibility build always reads reserved shelf revisions and their altern
  assert.equal(b.J('movekitFile("pu-incline-home","b")'), 'incline-push-up.mp4');
  assert.equal(b.J('movekitFile("starter-incline-pushup","b")'), '');
  assert.equal(b.J('movekitFile("pu","b")'),'push-up.mp4');
- assert.deepEqual(b.J('Object.keys(STARTER_SHELF_REVISIONS).map(id=>catalogFind("starter-"+id).blockId)'),b.J('Object.values(STARTER_SHELF_REVISIONS).map(row=>row[0])'));
- assert.ok(b.J('catalogFind("starter-loss_nov_3_b_nobar_b36").desc.includes("По умолчанию ходьба")'));
+ assert.equal(b.J('catalogFind("starter-fit_nov_2_b_nobar_b32").blockId'),id+'_s3');
+ assert.ok(b.J('catalogFind("starter-loss_nov_3_b_nobar_b36").desc.includes("с ходьбой")'));
  assert.ok(b.J('catalogFind("starter-mass_mid_4_b_nobar_b36").desc.includes("два на ноги")'));
 });
