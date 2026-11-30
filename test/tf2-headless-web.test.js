@@ -773,10 +773,10 @@ test('Featured shelf: all 12 real button previews use exact blocks even with the
   assert.equal(r.preview.length,12);
   r.preview.forEach(([id,block,n,bar,days,start,unchanged,noBar,noEquipment],i)=>{
     assert.deepEqual([block,n,bar,days,start,unchanged,noBar,noEquipment],
-      [id.slice('starter-'.length)+([1,5,6,7,8,9,10,11].includes(i)?'_s2':''),i===4||i===10?32:36,i>=6?'0':null,i===4||i===10?32:36,true,true,i>=6,false],id);
+      [id.slice('starter-'.length)+'_s3',i===4||i===10?32:36,i>=6?'0':null,i===4||i===10?32:36,true,true,i>=6,false],id);
   });
-  assert.deepEqual(r.pilot,['mass_nov_3_g_b36_v3','mass_nov_3_g_b36_s2']);
-  assert.deepEqual(r.apply,['today','mass_nov_3_g_b36_s2',36,0,'Набор мышц для новичков']);
+  assert.deepEqual(r.pilot,['mass_nov_3_g_b36_v3','mass_nov_3_g_b36_s3']);
+  assert.deepEqual(r.apply,['today','mass_nov_3_g_b36_s3',36,0,'Набор мышц для новичков']);
 });
 test('The 12 proposed ready picks open the same catalog preview and actual workout; no-bar plans never show a hanging exercise', {skip}, async()=>{
   // These are existing catalog selections for the proposed shelf profiles, not a newly published shelf.
@@ -867,7 +867,8 @@ test('Featured shelf: no-jump option is reversible and applies only when explici
       const click=s=>{const e=qs(s);if(!e)throw Error('Missing '+s);e.click()};
       const card=id=>'[data-c="starter-'+id+'"]', opt='#starter-no-jump';
       // Run the legacy shelf for the existing manual opt-in contract; the new default is tested separately.
-      delete STARTER_SHELF_REVISIONS[${JSON.stringify(blockId)}];
+      delete STARTER_SHELF_REVISIONS[${JSON.stringify(blockId)}]; delete STARTER_ACSM_REVISIONS[${JSON.stringify(blockId)}];
+      delete STARTER_ACSM_REVISIONS['mass_nov_3_b_nobar_b36']; delete STARTER_SHELF_REVISIONS['mass_nov_3_b_nobar_b36'];
       const count=(days)=>[days.flatMap(d=>d.items).filter(i=>starterLowImpactIsJump(i.exId)).length,
         days.filter(d=>d.wu&&d.wu.cardio&&starterLowImpactIsJump(d.wu.cardio.id)).length];
       const snapshot=()=>JSON.stringify([S.program,S.prof,S.block,S.workouts,S.consentHealth]);
@@ -922,7 +923,7 @@ test('Featured Home equipment persists through reload and scopes preview and liv
     const pick=id=>click('#modal [data-p="'+id+'"]');
     const ids=()=>[...document.querySelectorAll('#modal:not(.hidden) [data-p]')].map(b=>b.dataset.p);
     const bad=()=>ids().filter(id=>['mk-parralel-bar-dips','pull','dead-hang','w_scpull','jump','jump-rope','bp','dbp','mk-treadmill-run'].includes(id));
-    delete STARTER_SHELF_REVISIONS['loss_nov_3_b_nobar_b36'];
+    delete STARTER_SHELF_REVISIONS['loss_nov_3_b_nobar_b36']; delete STARTER_ACSM_REVISIONS['loss_nov_3_b_nobar_b36'];
     const planId='loss_nov_3_b_nobar_b36',card='[data-c="starter-'+planId+'"]';
     const prePos=(id)=>{const di=PV.gen.days.findIndex(d=>d.items.some(i=>i.exId===id));return [di,PV.gen.days[di].items.findIndex(i=>i.exId===id)]};
     const route=()=>{click('nav [data-v="more"]');click('[data-pf="quiz"]');click('#qcat')};
@@ -989,7 +990,7 @@ test('Featured Home replacement still blocks clinician-flagged choices and a pre
   const r=await inChrome(st,'ru',{},`
     const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
     click('nav [data-v="more"]');click('[data-pf="quiz"]');click('#qcat');
-    delete STARTER_SHELF_REVISIONS['loss_nov_3_b_nobar_b36'];
+    delete STARTER_SHELF_REVISIONS['loss_nov_3_b_nobar_b36']; delete STARTER_ACSM_REVISIONS['loss_nov_3_b_nobar_b36'];
     click('[data-c="starter-loss_nov_3_b_nobar_b36"]');
     const i=PV.gen.days[0].items.findIndex(it=>it.exId==='mk-diamond-push-ups');
     q('[data-di="0"]').open=true;click('[data-sw="0,'+i+'"]');
@@ -1607,16 +1608,16 @@ test('Current shelf: revised home starter preserves prior history and advances a
   const id='fit_nov_2_b_nobar_b32', btn=q('[data-c="starter-'+id+'"]');
   const old=JSON.stringify(S.workouts);
   R.title=btn.textContent.trim();
-  R.revised=catalogStarters().filter(c=>c.blockId.endsWith('_s2')).length;
-  btn.click();R.preview=[PV.gen.blockId,PV.gen.days.length,!!q('#starter-no-jump')?.checked];
+  R.revised=catalogStarters().filter(c=>c.blockId.endsWith('_s3')).length;
+  btn.click();R.preview=[PV.gen.blockId,PV.gen.days.length,!q('#starter-no-jump')&&PV.gen.days.every(d=>!starterLowImpactIsJump(d.wu.cardio?.id)&&!d.items.some(i=>starterLowImpactIsJump(i.exId)))];
   click('#pstart');click('#start');click('[data-done]');click('#fin2');
   R.finish=[S.block.id,S.block.next,JSON.stringify(S.workouts.slice(0,-1))===old,S.workouts.at(-1).items[0].sets.length];
  `,'',true,320);
  assert.deepEqual(r.errors,[]);
  assert.equal(r.title,'Домашний старт на 2 раза в неделю');
- assert.equal(r.revised,8);
- assert.deepEqual(r.preview,['fit_nov_2_b_nobar_b32_s2',32,true]);
- assert.deepEqual(r.finish,['fit_nov_2_b_nobar_b32_s2',1,true,1]);
+ assert.equal(r.revised,12);
+ assert.deepEqual(r.preview,['fit_nov_2_b_nobar_b32_s3',32,true]);
+ assert.deepEqual(r.finish,['fit_nov_2_b_nobar_b32_s3',1,true,1]);
 });
 test('Home foundations local browser: accessible strength choices, no-jump default, assignment and actual workout', {skip}, async()=>{
  for(const [lang,width,tip] of [['ru',320,'Недели 1–2'],['en',390,'Weeks 1–2'],['lv',320,'1.–2. nedēļa']]){
@@ -1627,7 +1628,7 @@ test('Home foundations local browser: accessible strength choices, no-jump defau
     const numberOfJumpDays=()=>PV.gen.days.filter(d=>ids(d).some(starterLowImpactIsJump)).length;
     const current=JSON.stringify([S.block,S.program,S.workouts]);
     go('catalog');
-    for(const id of ['fit_nov_3_b_nobar_b36','loss_nov_3_b_nobar_b36','fit_nov_2_b_nobar_b32']){
+    for(const id of ['mass_nov_3_b_nobar_b36','str_nov_3_b_nobar_b36','mass_mid_4_b_nobar_b36']){
       click('[data-c="starter-'+id+'"]');
       const o='#starter-no-jump', def=[q(o).checked,numberOfJumpDays()];click(o);
       const optional=[q(o).checked,numberOfJumpDays()];click(o);
@@ -1636,7 +1637,7 @@ test('Home foundations local browser: accessible strength choices, no-jump defau
     }
     click('[data-c="starter-str_nov_3_b_nobar_b36"]');
     const s='#starter-strength-press-path';await until(()=>q(s).textContent.startsWith(${JSON.stringify(tip)}));
-    R.tip=q(s).textContent;R.noJumpChoice=!q('#starter-no-jump');
+    R.tip=q(s).textContent;R.noJumpChoice=!!q('#starter-no-jump')?.checked;
     const di=17;
     const day=q('[data-di="'+di+'"]');day.open=true;
     const ii=PV.gen.days[di].items.findIndex(i=>i.exId==='pu-incline-home');
@@ -1659,8 +1660,38 @@ test('Home foundations local browser: accessible strength choices, no-jump defau
   assert.equal(r.noJumpChoice,true,lang);
   assert.equal(r.laterCanChooseFloor,true,lang);
   assert.deepEqual([r.laterFloor,r.laterReturn],['pu','pu-incline-home'],lang);
-  assert.deepEqual(r.selected,['str_nov_3_b_nobar_b36_s2',1],lang);
+  assert.deepEqual(r.selected,['str_nov_3_b_nobar_b36_s3',2],lang);
   assert.deepEqual(r.active,[true,true,true,true],lang);
   assert.equal(r.activeFloor,true,lang);
  }
+});
+
+
+test('shelf paired side plank only logs after the second timed hold', {skip}, async()=>{
+  const st=oldState('ru',[]);
+  delete st.block;
+  st.goal=st.prof.goal='mass';
+  st.autoW=false;
+  st.program=[{name:'Дома · 1',items:[
+    {exId:'bpl',sets:2,min:20,max:40,rest:60,sec:1,perSide:true},
+    {exId:'mk-front-plank',sets:1,min:20,max:40,rest:60,sec:1},
+  ],wu:{cardio:{id:'mk-rowing-machine-steady-state',min:3,note:''},mob:[],ramp:[],min:3}}];
+  const r=await inChrome(st,'ru',{},`
+    const q=s=>document.querySelector(s), click=s=>q(s).click();
+    const expire=()=>{S.exHold.endAt=Date.now()-1;exHoldTick()};
+    const dose=i=>S.active.items[i].sets.filter(s=>s.done).map(s=>s.r);
+    const hold=()=>{click('#exhold');expire()};
+    click('[data-v="today"]');await until(()=>q('#start'));click('#start');
+    click('[data-exo="m,0"] h3');
+    hold();R.first=[dose(0),EXS.i,!exHoldPaging(),q('#exhold').textContent];
+    hold();R.second=dose(0);
+    click('#exnext');hold();R.front=dose(1);
+    go('today');click('#fin2');
+    R.saved=S.workouts.at(-1).items.map(it=>[it.exId,!!it.perSide,it.sets.map(s=>s.r)]);
+  `,'',true,390);
+  assert.deepEqual(r.errors,[]);
+  assert.deepEqual(r.first,[[],0,true,'Начать вторую сторону']);
+  assert.deepEqual(r.second,[40]);
+  assert.equal(r.front.length,1);
+  assert.deepEqual(r.saved,[['bpl',true,[40]],['mk-front-plank',false,r.front]]);
 });

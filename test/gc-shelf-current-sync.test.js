@@ -56,7 +56,7 @@ function openWorkout(b, day, reps) {
 }
 const names=boot({state:seed()}).J('catalogStarters().map(c=>[c.id,c.blockId])');
 assert.equal(names.length,12);
-assert.equal(names.filter(([,id])=>id.endsWith('_s2')).length,8);
+assert.equal(names.filter(([,id])=>id.endsWith('_s3')).length,12);
 
 for (const [card,id] of names) test('new shelf: '+id+' saves and restores from two current clients',async()=>{
   const cloud={row:null,reads:0,writes:0};

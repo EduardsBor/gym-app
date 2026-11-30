@@ -1,6 +1,18 @@
 importScripts('./cache-ver.js');
 // Keep the featured programmes available after a worker upgrade, before the old cache is cleared.
 const FEATURED_BLOCK_FILES=[
+  'data/blocks/shelf/fit_nov_3_g_b36_s3.json',
+  'data/blocks/shelf/mass_nov_3_g_b36_s3.json',
+  'data/blocks/shelf/str_nov_3_g_b36_s3.json',
+  'data/blocks/shelf/loss_nov_3_g_b36_s3.json',
+  'data/blocks/shelf/fit_nov_2_g_b32_s3.json',
+  'data/blocks/shelf/mass_mid_4_g_b36_s3.json',
+  'data/blocks/shelf/fit_nov_3_b_nobar_b36_s3.json',
+  'data/blocks/shelf/mass_nov_3_b_nobar_b36_s3.json',
+  'data/blocks/shelf/str_nov_3_b_nobar_b36_s3.json',
+  'data/blocks/shelf/loss_nov_3_b_nobar_b36_s3.json',
+  'data/blocks/shelf/fit_nov_2_b_nobar_b32_s3.json',
+  'data/blocks/shelf/mass_mid_4_b_nobar_b36_s3.json',
   'data/blocks/fit_nov_3_g_b36.json',
   'data/blocks/mass_nov_3_g_b36.json',
   'data/blocks/str_nov_3_g_b36.json',

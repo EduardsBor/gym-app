@@ -274,8 +274,10 @@ function goNextLevel(state,block){
 
 function itemFromBlock(it){
   const row={exId:resolveExId(it.exId),sets:+it.sets,min:+it.min,max:+it.max,rest:+it.rest};
+  Object.assign(row,shelfCoaching(it));
   if(it.cardio){row.cardio=1;row.sets=1;row.rest=0;return row}  // cardio finish: min/max are minutes
   if(it.unit==='sec'||it.sec)row.sec=1;
+  if(it.perSide===true)row.perSide=true;
   if(it.role==='c'||it.role==='a')row.role=it.role;  // tech-fix-1 UI RIR: optional trainer role in the block JSON
   return row;
 }
@@ -454,7 +456,10 @@ function blockNoBarSavedDay(day){
 // not a limitation flag or a new field in saved profiles. Apply it only after the usual limitation filtering.
 const STARTER_NO_JUMP=new Set(['fit_nov_3_b_nobar_b36','loss_nov_3_b_nobar_b36','fit_nov_2_b_nobar_b32']);
 const STARTER_JUMP_IDS=new Set(['jump','jump-rope','box-jump','jump-squat','broad-jump']);
-function starterLowImpactAvailable(id){return STARTER_NO_JUMP.has(typeof starterBaseId==='function'?starterBaseId(id):id)}
+const ACSM_SHELF_JUMP_OPTION=new Set(['mass_nov_3_b_nobar_b36_s3','str_nov_3_b_nobar_b36_s3','mass_mid_4_b_nobar_b36_s3']);
+function starterLowImpactAvailable(id){
+ return String(id).endsWith('_s3')?ACSM_SHELF_JUMP_OPTION.has(id):STARTER_NO_JUMP.has(typeof starterBaseId==='function'?starterBaseId(id):id);
+}
 function starterLowImpactIsJump(id){return STARTER_JUMP_IDS.has(id)}
 function starterLowImpact(gen,a){
   if(!gen||!starterLowImpactAvailable(gen.blockId))return gen;
@@ -510,6 +515,7 @@ function warmCoolShell(block,a){
 }
 
 function attachWarmCool(shellDays,workout,dayIdx){
+  if(workout.shelf_wu&&workout.shelf_cd)return {wu:JSON.parse(JSON.stringify(workout.shelf_wu)),cd:JSON.parse(JSON.stringify(workout.shelf_cd))};
   let idx;
   if(dayIdx&&workout.day_code&&workout.day_code in dayIdx)idx=dayIdx[workout.day_code];
   else{const label=String(workout.day_label||'A').toUpperCase();idx=Math.max(0,'ABCDE'.indexOf(label))}

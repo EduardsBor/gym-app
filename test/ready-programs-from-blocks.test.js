@@ -201,16 +201,82 @@ test('featured shelf uses exact indexed programs and source estimates; gym cardi
   const { run } = boot();
   const picks = JSON.parse(run('JSON.stringify(catalogStarters())'));
   const expected = [
-    ['fit_nov_3_g_b36',65,75,'gymCardio'],['mass_nov_3_g_b36_s2',60,70,'gym'],
-    ['str_nov_3_g_b36',75,80,'gym'],['loss_nov_3_g_b36',65,80,'gymCardio'],
-    ['fit_nov_2_g_b32',70,80,'gymCardio'],['mass_mid_4_g_b36_s2',55,80,'gym'],
-    ['fit_nov_3_b_nobar_b36_s2',50,70,'home'],['mass_nov_3_b_nobar_b36_s2',55,70,'homeSlide'],
-    ['str_nov_3_b_nobar_b36_s2',50,75,'home'],['loss_nov_3_b_nobar_b36_s2',55,70,'home'],
-    ['fit_nov_2_b_nobar_b32_s2',55,70,'homeSlide'],['mass_mid_4_b_nobar_b36_s2',60,80,'homeSlide'],
-  ];
+  [
+    "fit_nov_3_g_b36_s3",
+    65,
+    80,
+    "gymCardio"
+  ],
+  [
+    "mass_nov_3_g_b36_s3",
+    60,
+    70,
+    "gym"
+  ],
+  [
+    "str_nov_3_g_b36_s3",
+    70,
+    80,
+    "gym"
+  ],
+  [
+    "loss_nov_3_g_b36_s3",
+    65,
+    85,
+    "gymCardio"
+  ],
+  [
+    "fit_nov_2_g_b32_s3",
+    70,
+    85,
+    "gymCardio"
+  ],
+  [
+    "mass_mid_4_g_b36_s3",
+    50,
+    85,
+    "gym"
+  ],
+  [
+    "fit_nov_3_b_nobar_b36_s3",
+    55,
+    80,
+    "home"
+  ],
+  [
+    "mass_nov_3_b_nobar_b36_s3",
+    50,
+    80,
+    "homeSlide"
+  ],
+  [
+    "str_nov_3_b_nobar_b36_s3",
+    55,
+    85,
+    "home"
+  ],
+  [
+    "loss_nov_3_b_nobar_b36_s3",
+    60,
+    85,
+    "home"
+  ],
+  [
+    "fit_nov_2_b_nobar_b32_s3",
+    60,
+    85,
+    "homeSlide"
+  ],
+  [
+    "mass_mid_4_b_nobar_b36_s3",
+    60,
+    85,
+    "homeSlide"
+  ]
+];
   assert.deepEqual(picks.map(p=>p.blockId),expected.map(x=>x[0]));
   for (const [i,[id,min,max,kit]] of expected.entries()) {
-    const card=picks[i], raw=JSON.parse(read('data/blocks/'+(id.endsWith('_s2')?'shelf/':'')+id+'.json'));
+    const card=picks[i], raw=JSON.parse(read('data/blocks/'+(/_s[23]$/.test(id)?'shelf/':'')+id+'.json'));
     assert.deepEqual([card.a.goal,card.a.level,card.a.days,card.kit,card.a.lenLabel],
       [raw.goal,raw.level,raw.days_per_week,kit,`${min}–${max} мин`],id);
     run('S.prof={lim:[],sex:"f"};preview(catalogFind('+JSON.stringify(card.id)+'),"catalog")');
@@ -219,14 +285,14 @@ test('featured shelf uses exact indexed programs and source estimates; gym cardi
     assert.ok(pv.minutes.every((t,i)=>Math.abs(t-Math.round(raw.workouts[i].est_min))<=1),id);
     assert.ok(pv.minutes.filter((_,i)=>!pv.deload[i]).every(t=>t>=min&&t<=max),id);
     assert.equal(Boolean(card.deload),pv.deload.some(Boolean),id);
-    assert.ok(pv.minutes.filter((_,i)=>pv.deload[i]).every(t=>t<min),id);
+    assert.ok(pv.minutes.every((t,i)=>!pv.deload[i]||raw.workouts.some((w,j)=>!pv.deload[j]&&w.day_code===raw.workouts[i].day_code&&pv.minutes[j]>t)),id);
     const ids=new Set(raw.workouts.flatMap(w=>w.items.map(x=>x.exId)));
     if (card.a.place==='b') {
       assert.equal(card.a.bar,'0',id);
-      for(const eq of ['backpack-row','step-bw',...(id.startsWith('mass_')?['towel-row',...(id==='mass_nov_3_b_nobar_b36_s2'?[]:['bd'])]:['pu-incline-home'])])assert.ok(ids.has(eq),id+' '+eq);
+      for(const eq of ['backpack-row','step-bw',...(id.startsWith('mass_')?['towel-iso-curl']:['pu-incline-home'])])assert.ok(ids.has(eq),id+' '+eq);
       assert.equal(ids.has('towel-leg-curl'),kit==='homeSlide',id);
     }
-    if (id==='loss_nov_3_g_b36') {
+    if (id==='loss_nov_3_g_b36_s3') {
       const cardio=raw.workouts.map(w=>w.items.at(-1));
       assert.equal(Math.min(...cardio.map(x=>x.min)),15);
       assert.equal(Math.max(...cardio.map(x=>x.max)),22);
