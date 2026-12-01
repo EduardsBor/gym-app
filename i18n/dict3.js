@@ -1,5 +1,7 @@
 // Stage 2 strings: account, sync, analytics. [ru, en, lv] — LV needs native review.
 const DICT3=[
+['Перед рабочими подходами','Before the working sets','Pirms darba piegājieniem'],
+['Если на верхней границе повторов упражнение всё ещё заметно легче заданного, выберите вариант с большим доступным отягощением.','If the exercise still feels noticeably easier than prescribed at the top of the rep range, choose a variation with more available resistance.','Ja atkārtojumu diapazona augšējā robežā vingrinājums joprojām ir jūtami vieglāks, izvēlies variantu ar lielāku pieejamo pretestību.'],
 ['Начать первую сторону','Start first side','Sākt pirmo pusi'],
 ['Начать вторую сторону','Start second side','Sākt otro pusi'],
 ['Смени сторону','Switch sides','Maini pusi'],

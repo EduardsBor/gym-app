@@ -1,1 +1,1 @@
-var SW_CACHE='moyzal-v177-coach30i';
+var SW_CACHE='moyzal-v178-coachstrength';

@@ -248,7 +248,7 @@ function phaseCardioDose(cardio) {
 function wuRows(wu) {
   const rows = [];
   if (wu.cardio) rows.push({ id: wu.cardio.id, n: wu.cardio.coachLabel || exBy(wu.cardio.id).name, d: phaseCardioDose(wu.cardio), x: wu.cardio.note || '' });
-  (wu.mob || []).forEach(m => rows.push({ id: m.id, n: exBy(m.id).name, d: m.dose, x: typeof m.note==='string'?m.note:'' }));
+  (wu.mob || []).forEach(m => rows.push({ id: m.id, n: exBy(m.id).name, d: m.coachStrengthPhase?strengthDose(m.coachStrengthPhase):m.dose, coachRepDose:m.coachStrengthPhase, x: typeof m.note==='string'?m.note:'' }));
   (wu.ramp || []).forEach(r => {
     if(typeof r.coachTextDose==='string'&&r.coachTextDose.trim()){
       rows.push({id:r.exId,n:'Подводящий подход: '+exBy(r.exId).name,d:r.coachTextDose,x:r.coachNote||''});
@@ -293,7 +293,7 @@ function cdRows(cd) {
       ? { id: 'mk-incline-treadmill-walk', n: 'Лёгкое кардио', d: '', x: cd.note, c: CAP_G }
       : { id: '', n: 'Лёгкая ходьба', d: '', x: cd.note, c: CAP_H });
   }
-  (cd.stretch || []).forEach(m => rows.push({ id: m.id, n: exBy(m.id).name, d: m.dose, x: typeof m.note==='string'?m.note:'' }));
+  (cd.stretch || []).forEach(m => rows.push({ id: m.id, n: exBy(m.id).name, d: m.coachStrengthPhase?strengthDose(m.coachStrengthPhase):m.dose, coachRepDose:m.coachStrengthPhase, x: typeof m.note==='string'?m.note:'' }));
   return rows;
 }
 function rowsHTML(rows, chk, attr) {

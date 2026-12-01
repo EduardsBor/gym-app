@@ -1729,3 +1729,39 @@ test('Coach 30i release: all 18 actual editions open and apply through ordinary 
  assert.equal(result.routes.length,18);
  assert.equal(result.routes.reduce((sum,[,n])=>sum+n,0),624);
 });
+
+test('Coach Strength: normal mobile questionnaire applies all 18 with equipment and contextual ramp-ups', {skip}, async()=>{
+ const result=await inChrome(oldState('ru',[]),'ru',{},`
+  const q=(s)=>document.querySelector(s);
+  function choose(k,v){
+   const el=q('#qf-'+k);if(!el||![...el.options].some(o=>o.value===String(v)))throw Error(k+' '+v);
+   el.value=v;el.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  const history=JSON.stringify(S.workouts);
+  R.routes=[];
+  for(const [j,lvl] of ['nov','mid','adv'].entries())for(const place of ['b','g'])for(const days of [2,3,4]){
+   go('catalog');q('#toq').click();choose('goal','str');choose('level',lvl);choose('place',place);choose('days',days);
+   if(q('#qf-bar'))choose('bar','0');
+   const old=JSON.stringify(S.program);
+   q('#qgo').click();
+   const id='str_coach_'+'nma'[j]+'_'+(place==='b'?'h':'g')+days+'_v1';
+   if(PV?.gen?.blockId!==id||PV.gen.days.length!==(days===2?32:36))throw Error('Missing Coach preview '+id);
+   if(JSON.stringify(S.program)!==old||!q('#pstart').disabled||!q('#coach30i-kit li'))throw Error('Preview changed old plan: '+id);
+   if(!!q('#strength-overload-hint')!==(place==='b'&&lvl!=='nov'))throw Error('Overload hint: '+id);
+   if(!q('[data-strength-lead-in]')||q('.wud [data-strength-lead-in]'))throw Error('Ramp order: '+id);
+   q('#coach30i-kit-confirm').click();q('#pstart').click();
+   if(S.block.id!==id||JSON.stringify(S.workouts)!==history)throw Error('Assignment or history '+id);
+   q('#start').click();
+   if(!S.active||S.active.blk!==id||!S.active.warm||!S.active.cool||!S.active.items[0]?.coachLeadIn?.length)throw Error('Start '+id);
+   if(S.active.items.some(it=>it.coachLeadIn?.some(r=>r.exId!==it.exId)||it.ns!==it.sets.length))throw Error('Tracked set mismatch '+id);
+   if(wuRows(S.active.warm.wu).length!==3||cdRows(S.active.cool.cd).length!==2)throw Error('Phase count '+id);
+   S.active=null;save();
+   const persisted=JSON.parse(localStorage.getItem('gym'));
+   if(persisted.block.id!==id||!persisted.program[0].items[0].coachLeadIn?.length)throw Error('Saved '+id);
+   R.routes.push([id,persisted.program.length]);
+  }
+ `,'',true,390);
+ assert.deepEqual(result.errors,[]);
+ assert.equal(result.routes.length,18);
+ assert.equal(result.routes.reduce((sum,[,n])=>sum+n,0),624);
+});

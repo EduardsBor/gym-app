@@ -233,7 +233,20 @@ function starterSessionContext(A,a){
  const b=S.block;return b?starterHomeContext(b.id,b.starterMode,a):a;
 }
 // Only the coach-reviewed pull-up slots offer the 8–12 pulldown prescription.
+function strengthDose(d){
+ const range=d.min===d.max?String(d.min):d.min+'–'+d.max;
+ return d.sets+' × '+range+' '+catalogT(d.sec?'с':'повт.')+
+   (d.perSide?' · '+catalogT('на каждую сторону'):'')+' · '+catalogT('Отдых')+' '+d.rest+' '+catalogT('с');
+}
+function strengthLeadInHTML(it){
+ const a=it?.coachLeadIn;if(!Array.isArray(a)||!a.length)return '';
+ return '<div class="mut" data-strength-lead-in><b>'+esc(catalogT('Перед рабочими подходами'))+'</b>'+
+   a.map(d=>'<div>'+esc(strengthDose(d))+(d.note?' · '+esc(catalogT(d.note)):'')+'</div>').join('')+'</div>';
+}
 function shelfCoaching(it){return {
+ ...(Array.isArray(it.coachLeadIn)&&it.coachLeadIn.length&&it.coachLeadIn.every(r=>r?.exId===it.exId&&
+   [r.sets,r.min,r.max,r.rest].every(Number.isInteger)&&r.sets>0&&r.min>0&&r.max>=r.min&&r.rest>=0)?
+   {coachLeadIn:it.coachLeadIn.map(r=>({...r}))}:{}),
  ...(coachDoseCycles(it)?{doseUnit:'cycles'}:{}),
  ...(typeof it.shelfEffort==='string'?{shelfEffort:it.shelfEffort}:{}),
  ...(typeof it.shelfNote==='string'?{shelfNote:it.shelfNote}:{}),
@@ -242,7 +255,7 @@ function shelfCoaching(it){return {
 const SHELF_PULL_HELP='Подбери противовес под нижнюю границу. После двух занятий на верхней границе с запасом 2 повторов можно уменьшить помощь. Без помощи переходи, только если выполнишь все подходы. Вариант на замену: тяга верхнего блока 8–12.';
 function shelfAssistOptions(it,a){return it?.shelfAssist&&it.exId==='assisted-pullup'&&a?.place==='g'?['lat','pull'].map(exBy):[]}
 function shelfAssistDose(it,id){return it.shelfAssist&&it.exId==='assisted-pullup'&&id==='lat'?{min:8,max:12}:{min:it.min,max:it.max}}
-function shelfSwapPlan(it,id){const dose=shelfAssistDose(it,id);it.exId=id;it.min=dose.min;it.max=dose.max;delete it.shelfAssist;delete it.shelfNote;delete it.shelfEffort;delete it.doseUnit}
+function shelfSwapPlan(it,id){const dose=shelfAssistDose(it,id);it.exId=id;it.min=dose.min;it.max=dose.max;delete it.shelfAssist;delete it.shelfNote;delete it.shelfEffort;delete it.doseUnit;delete it.coachLeadIn}
 function starterSwapAvailable(cur,a,it){return !!(altCands(cur,a).length||starterSwapOptions(cur,a).length||shelfAssistOptions(it,a).length)}
 function starterSwapModal(cur,a,cb,it){return swapModal(cur,a,cb,a&&a.starterMode?blockLimAvail(a):undefined,[...shelfAssistOptions(it,a),...starterSwapOptions(cur,a)])}
 function starterReplacementOk(A,id){
@@ -385,20 +398,33 @@ const COACH_30I_RELEASE=Object.freeze({"fit_gf_b_h2_30i":true,"fit_gf_b_h3_30i":
 function coach30iRoute(q,release=COACH_30I_RELEASE){
  if(!q||q.goal!=='fit'||!['nov','mid','adv'].includes(q.level)||
     !['b','g'].includes(q.place)||![2,3,4].includes(+q.days)||
-    (q.place==='b'&&String(q.bar??'0')!=='0')||!blocksEnabled())return null;
+    (q.place==='b'&&String(q.bar??'0')!=='0')||typeof blocksEnabled!=='function'||!blocksEnabled())return null;
  const prefix={nov:'b',mid:'m',adv:'a'},site=q.place==='b'?'h':'g';
  const ids=Object.values(prefix).flatMap(l=>['h','g'].flatMap(p=>[2,3,4].map(n=>'fit_gf_'+l+'_'+p+n+'_30i')));
  if(ids.length!==Object.keys(release).length||!ids.every(id=>release[id]===true))return null;
  return 'fit_gf_'+prefix[q.level]+'_'+site+Number(q.days)+'_30i';
 }
 function coach30iId(id){return /^fit_gf_[bma]_[hg][234]_30i$/.test(id||'')}
-function coach30iEquipmentMismatch(){return coach30iId(S.block?.id)&&!eqPlaces().includes(S.prof?.place||'g')}
+const COACH_STRENGTH_LEVEL=Object.freeze({nov:'n',mid:'m',adv:'a'});
+const COACH_STRENGTH_RELEASE=Object.freeze(Object.values(COACH_STRENGTH_LEVEL).flatMap(l=>['h','g'].flatMap(p=>[2,3,4].map(n=>'str_coach_'+l+'_'+p+n+'_v1'))));
+function coachStrengthId(id){return /^str_coach_[nma]_[hg][234]_v1$/.test(id||'')}
+function coachExactId(id){return coach30iId(id)||coachStrengthId(id)}
+function coachStrengthRoute(q){
+ if(!q||q.goal!=='str'||!Object.hasOwn(COACH_STRENGTH_LEVEL,q.level)||
+    !['b','g'].includes(q.place)||![2,3,4].includes(+q.days)||
+    (q.place==='b'&&String(q.bar??'0')!=='0')||typeof blocksEnabled!=='function'||!blocksEnabled())return null;
+ const id='str_coach_'+COACH_STRENGTH_LEVEL[q.level]+'_'+(q.place==='b'?'h':'g')+Number(q.days)+'_v1';
+ return COACH_STRENGTH_RELEASE.includes(id)?id:null;
+}
+function coachExactRoute(q){return coach30iRoute(q)||coachStrengthRoute(q)}
+function coach30iEquipmentMismatch(){return coachExactId(S.block?.id)&&!eqPlaces().includes(S.prof?.place||'g')}
 function coach30iMatch(q,id){
  const b=getBlock(id),frequency=+q.days,expected=frequency===2?32:36;
  if(q.lim?.length||q.acc&&q.acc!=='none'||q.fitNoJump==='unknown')return {status:'RESTRICTION_NOT_COVERED'};
- if(!b||b.id!==id||b.goal!=='fit'||b.level!==q.level||b.place!==q.place||
+ const strength=coachStrengthId(id);
+ if(!b||b.id!==id||b.goal!==(strength?'str':'fit')||b.level!==q.level||b.place!==q.place||
     +b.days_per_week!==frequency||b.workouts?.length!==expected||
-    (q.place==='b'&&b.pullup_bar!==false)||b.coachEdition!=='30i'||
+    (q.place==='b'&&b.pullup_bar!==false)||b.coachEdition!==(strength?'strength-v1':'30i')||
     !Array.isArray(b.coachEquipment)||!b.coachEquipment.length||
     b.coachEquipment.some(x=>typeof x!=='string'||!x.trim()))return {status:'CONTENT_CONFLICT'};
  if(q.fitNoJump==='1'&&b.coachNoJump!==true)return {status:'JUMP_REQUIRED'};
@@ -409,11 +435,11 @@ function coach30iMatch(q,id){
    const ids=d.items.map(i=>i.exId).concat(wuRows(d.wu).map(i=>i.id),cdRows(d.cd).map(i=>i.id)).filter(Boolean);
    return ids.some(x=>!catalogHasEx(x)||!eqAvail(x,q.place)||(q.place==='b'&&BLOCK_NEEDS_BAR.has(x))||(q.fitNoJump==='1'&&starterLowImpactIsJump(x)));
  }))return {status:'CONTENT_CONFLICT'};
- return {status:'match',gen,equipment:b.coachEquipment};
+ return {status:'match',gen,equipment:b.coachEquipment,hint:strength?b.coachHint:''};
 }
 function coach30iApply(pr,result){
  if(programChangeBlocked()||!$('#coach30i-kit-confirm').checked)return;
- if(result.status!=='match'||coach30iRoute(pr.a)!==result.gen.blockId)return;
+ if(result.status!=='match'||coachExactRoute(pr.a)!==result.gen.blockId)return;
  if(S.program&&!confirm('Заменить текущую программу? История тренировок сохранится.'))return;
  const {fitKit,fitNoJump,fitAnchor,fitWarmKit,fitCross,fitGearSet,variant,daysAsked,...prof}=pr.a;
  const prior=S, block={id:result.gen.blockId,next:0,passAt:Date.now()};
@@ -453,7 +479,7 @@ function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();
  <label class="qfilter" for="bwkg"><span>Вес тела, кг</span><input type="number" id="bwkg" inputmode="decimal" step="0.1" min="30" max="300" placeholder="не указан" value="${esc(S.weightKg||'')}"></label>
  <label class="qfilter" for="agey"><span>Возраст</span><input type="number" id="agey" inputmode="numeric" step="1" min="14" max="100" placeholder="не указан" value="${esc(S.age||'')}"></label>
  <p class="mut qfilter-wide">Вес помогает оценить калории, возраст нужен для пульсовых зон. Эти данные сохраняются отдельно от программы.</p>
- ${coach30iRoute(Q)?'<p class="mut qfilter-wide">Время покажем для выбранной программы.</p>':quizLen(filter,blocks)}</section>
+ ${coachExactRoute(Q)?'<p class="mut qfilter-wide">Время покажем для выбранной программы.</p>':quizLen(filter,blocks)}</section>
  <p class="card" role="status" id="coach30i-status" hidden></p>
  <div class="program-actions">
  <button type="button" class="pri full program-action" id="qgo">Подобрать программу</button>
@@ -476,7 +502,7 @@ function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();
  $('#bwkg').onchange=e=>saveQuestionnaireMeasure(e.target,'weightKg','weightAsked',30,300,'Вес: от 30 до 300 кг',10);
  $('#agey').onchange=e=>saveQuestionnaireMeasure(e.target,'age','ageAsked',14,100,'Возраст: от 14 до 100 лет',1);
  $('#qcat').onclick=()=>leaveQuestionnaire('catalog');$('#qgo').onclick=()=>{
- const id=coach30iRoute(Q);
+ const id=coachExactRoute(Q);
  if(id){
   const a={...Q},r=coach30iMatch(a,id);
   if(r.status!=='match'){
@@ -539,8 +565,8 @@ function renderPreview(){const{pr,gen}=PV,a=pr.a;$('#title').textContent='Про
   <label for="starter-no-jump"><input type="checkbox" id="starter-no-jump" aria-describedby="starter-no-jump-tip"${PV.noJump?' checked':''}> <span>Без прыжков</span></label>
   <p class="mut" id="starter-no-jump-tip">В разминке и кардио вместо прыжков будет ходьба. Время не изменится.</p></div>`:'';
  app.innerHTML=`<div class="card"><h2 style="margin-top:0">${esc(pr.name)}</h2><div class="mut">${esc(pr.starter?catalogT(desc):desc)}</div><div style="margin-top:8px">${tags(a,pr.starter)}</div>${pr.starter?catalogStarterInfo(pr):''}${summary?`<p class="mut" id="catalog-preview-summary">${esc(summary)}</p>`:''}${gen.timeLabel&&!pr.starter?`<p class="mut" style="margin-bottom:0">Реальное время с разминкой и заминкой: ${esc(gen.timeLabel)}${gen.shorter?' — тренировка короче выбранного времени: объём новичка не раздуваем.':''}</p>`:''}${gen.advice?`<p class="mut">${esc(gen.advice)}</p>`:''}${jumpOption}${starterFoundation(pr.blockId)&&starterBaseId(pr.blockId)==='str_nov_3_b_nobar_b36'?`<p class="mut" id="starter-strength-press-path">${esc(catalogT(STARTER_STRENGTH_PRESS_PATH))}</p>`:''}</div>
- ${pr.coachPreview?`<section class="card" id="coach30i-kit"><b>Оборудование программы</b><ul>${pr.coachPreview.equipment.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul><label><input id="coach30i-kit-confirm" type="checkbox"> У меня есть всё указанное оборудование</label><p class="mut">Текущий план изменится только после подтверждения.</p></section>`:''}
- ${gen.days.length>4?'<p class="mut">Нажми на тренировку, чтобы открыть упражнения.</p>':''}${gen.days.map((d,di)=>`${weekHead(gen.days,di)}<details class="card dayc"${gen.days.length<=4||di===PV.open?' open':''} data-di="${di}"><summary><b>${esc(workoutLabel(d,di))}</b> <span class="mut">≈ ${dayMin(d,a)} мин · ${d.items.length} упражн.</span></summary>${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d):''}${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,a).min} мин</span></summary>${warmHTML(warmPlan(d,a))}</details>`}${d.items.map((it,ii)=>`<div class="li"><span class="grow">${esc(exBy(it.exId).name)}</span>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span>${!pr.coachPreview&&starterSwapAvailable(it.exId,pr.starter?starterHomeContext(pr.blockId,PV.noJump?2:1,a):a,it)?`<button class="sm" data-sw="${di},${ii}" aria-label="Заменить">⇄</button>`:''}</div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}</details>`).join('')}
+ ${pr.coachPreview?`<section class="card" id="coach30i-kit"><b>Оборудование программы</b><ul>${pr.coachPreview.equipment.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul><label><input id="coach30i-kit-confirm" type="checkbox"> У меня есть всё указанное оборудование</label><p class="mut">Текущий план изменится только после подтверждения.</p>${pr.coachPreview.hint?'<p class="mut" id="strength-overload-hint">'+esc(catalogT(pr.coachPreview.hint))+'</p>':''}</section>`:''}
+ ${gen.days.length>4?'<p class="mut">Нажми на тренировку, чтобы открыть упражнения.</p>':''}${gen.days.map((d,di)=>`${weekHead(gen.days,di)}<details class="card dayc"${gen.days.length<=4||di===PV.open?' open':''} data-di="${di}"><summary><b>${esc(workoutLabel(d,di))}</b> <span class="mut">≈ ${dayMin(d,a)} мин · ${d.items.length} упражн.</span></summary>${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d):''}${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,a).min} мин</span></summary>${warmHTML(warmPlan(d,a))}</details>`}${d.items.map((it,ii)=>`<div class="li"><div class="grow">${esc(exBy(it.exId).name)}${strengthLeadInHTML(it)}</div>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span>${!pr.coachPreview&&starterSwapAvailable(it.exId,pr.starter?starterHomeContext(pr.blockId,PV.noJump?2:1,a):a,it)?`<button class="sm" data-sw="${di},${ii}" aria-label="Заменить">⇄</button>`:''}</div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}</details>`).join('')}
  <h2>Почему программа построена так</h2><div class="card">${gen.why.map(([t,r])=>`<p style="margin:6px 0">• ${t} ${r.length?`<span class="mut">${r.map(k=>'['+(refs.indexOf(k)+1)+']').join('')}</span>`:''}</p>`).join('')}
  <div class="mut" style="font-size:12px;margin-top:10px">${refs.map((k,i)=>`<p>[${i+1}] ${SRC[k]}</p>`).join('')}</div></div>
  <button class="pri full" id="pstart"${pr.coachPreview?' disabled':''}>Начать программу</button><button class="full" id="pback" style="margin:8px 0 20px">← Назад</button>`;
@@ -650,7 +676,7 @@ function todayOpenCardHTML(sel){const d0=coach30iWeek3Day(S,sel),d=typeof eqAdap
  const skip=sel===due&&typeof blockActive==='function'&&blockActive()?'<button class="full" id="blk-skip" style="margin-top:8px">Пропустить тренировку</button>':'';
  return`<div class="card"><button class="sm" id="tback" style="margin-bottom:8px">← К списку тренировок</button><div class="mut">${goalName(S.goal,S.prof&&S.prof.place)} · ${S.days}× в неделю</div><h2 style="margin-top:6px">${esc(workoutLabel(d,sel))}</h2><div class="mut">${sel===due?'По плану сегодня':'Выбранный день'} · ≈ ${mins} мин · ${d.items.length} упражн.</div>${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d0):''}
  <button class="pri full wstart" id="start" style="margin:8px 0 12px">▶ Начать тренировку</button>
- ${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,S.prof).min} мин</span></summary>${warmHTML(warmPlan(d,S.prof))}</details>`}${d.items.map((it,ii)=>`<div class="li exo" data-exo="m,${ii}">${animShot(it.exId)}<div class="grow">${esc(exBy(it.exId).name)}${hint(it)}</div>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span></div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}
+ ${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,S.prof).min} мин</span></summary>${warmHTML(warmPlan(d,S.prof))}</details>`}${d.items.map((it,ii)=>`<div class="li exo" data-exo="m,${ii}">${animShot(it.exId)}<div class="grow">${esc(exBy(it.exId).name)}${strengthLeadInHTML(it)}${coachStrengthId(S.block?.id)?'':hint(it)}</div>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span></div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}
  ${skip}</div>`}
 function todayBind(sel){const due=dayDue();const st=$('#start');if(st)st.onclick=()=>startW(TOPEN?sel:due);const tb=$('#tback');if(tb)tb.onclick=()=>today();dayListBind();const sk=$('#blk-skip');if(sk)sk.onclick=()=>{if(typeof skipBlockWorkout==='function')skipBlockWorkout(S);if(typeof save==='function')save();if(typeof toast==='function')toast('Тренировка перенесена');if(typeof go==='function')go('today')}}
 function dayListHTML(sel,withStart){if(!S.program||!S.program.length)return'';const due=dayDue();const btn=(p,i)=>`<button class="full dayb${dayDone(i)?' done':''}${i===sel?' pri sel':''}" style="margin:4px 0;text-align:left;height:auto;padding:12px 14px" data-i="${i}"${i===sel?' aria-current="true"':''}>${dayDone(i)?'✓ ':''}${dayRowLabel(p,i)}</button>${withStart&&i===due?dayStartHTML(due):''}`;
@@ -688,7 +714,7 @@ function coach30iWeek3Ask(i){
  $('#coach30i-week-cancel').onclick=close;
 }
 function startW(i){
- const coachWorkout=coach30iId(S.block?.id);
+ const coachWorkout=coachExactId(S.block?.id);
  if(coachWorkout&&S.active)return;
  if(coach30iEquipmentMismatch()){toast('Выбери профиль оборудования, который соответствует месту программы.');return}
  if(coach30iWeek3Applies(S,i)&&!['light','full'].includes(S.block.coachWeek3))return coach30iWeek3Ask(i);
@@ -778,7 +804,7 @@ function workoutView(){const A=S.active;$('#title').textContent=historyLabel(A);
   const sideDose=it.perSide===true?' · '+catalogT('на каждую сторону'):'';
   const prev=p=>{const w=p.w!==''&&p.w!=null&&+p.w!==0?esc(p.w)+(sec?' <span>кг</span> · ':' × '):'';return`<span>прошлый раз:</span> ${w}${esc(p.r)}${sec?' <span>с</span>':cycles?' <span>циклов</span>':w?'':' <span>повт.</span>'}`};
   return`<div class="card"><div class="row exo" data-exo="m,${i}">${animShot(it.exId)}<h3 class="grow">${esc(exBy(it.exId).name)}</h3>${techBtn(it.exId)}${starterSwapAvailable(it.exId,starterSessionContext(A),it)?`<button class="sm" data-ws="${i}">⇄</button>`:''}<button class="sm" data-rm="${i}">✕</button></div>
- <div class="mut">Цель: ${esc(c?it.min+'–'+it.max+' мин':sec?(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+' с'+sideDose:(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+(cycles?' циклов':' повт.')+sideDose+', отдых '+fmtT(it.rest))}</div>
+ ${strengthLeadInHTML(it)}<div class="mut">Цель: ${esc(c?it.min+'–'+it.max+' мин':sec?(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+' с'+sideDose:(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+(cycles?' циклов':' повт.')+sideDose+', отдых '+fmtT(it.rest))}</div>
  <div class="set mut" style="font-size:12px"><span>#</span><span>${c?'Уровень/км':sec?'Доп. вес, кг':'Вес, кг'}</span><span>${c?'Минуты':sec?'Секунды':cycles?'Циклы':'Повторы'}</span><span></span></div>
  ${it.sets.map((s,k)=>`<div class="set ${s.done?'done':''} ${s.pf&&!s.done?'pf':''}"><span class="n">${k+1}</span><input type="number" inputmode="decimal" step="0.5" value="${esc(s.w)}" data-i="${i}" data-k="${k}" data-f="w"><input type="number" inputmode="numeric" value="${esc(s.r)}" data-i="${i}" data-k="${k}" data-f="r"${sec?' aria-label="Секунды"':''}><button class="${s.done?'ok':''}" data-done="${i},${k}">✓</button>${l&&l[k]?`<div class="prev">${prev(l[k])}</div>`:''}</div>`).join('')}
  <div class="row"><button class="sm grow" data-add="${i}">+ подход</button><button class="sm grow" data-del="${i}">− подход</button></div></div>`}).join('')}

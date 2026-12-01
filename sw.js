@@ -35,7 +35,7 @@ const FEATURED_BLOCK_FILES=[
   'data/blocks/shelf/fit_nov_2_b_nobar_b32_s2.json',
 ];
 const C=SW_CACHE,F=['./','index.html','cache-ver.js','style.css','theme.js','alt.js','stats.js','app.js','health.js','tech.js','lib.js','nutrition.js','cards.js','premium.js','features.js','csv.js','legal.js','i18n/i18n.js','i18n/dict.js','i18n/dict2.js','i18n/dict3.js','i18n/apply.js','warm.js','cd.js','place.js','prog.js','plan.js','data/blocks-index.js','blocks.js','supabase-config.js','movekit.js','progress.js','autow.js','exscreen.js','limguard.js','vendor/supabase.js','sync.js','notify.js','profile.js','i18n/lib.en.js','i18n/lib.lv.js','i18n/tech.en.js','i18n/tech.lv.js','manifest.json','icon.svg','icon-192.png','icon-512.png','icon-512-maskable.png'];
-const BLOCK_FILE=/^data\/blocks\/(?:(?:variants|r2|shelf|coach30i)\/)?[a-z0-9_]+\.json$/;
+const BLOCK_FILE=/^data\/blocks\/(?:(?:variants|r2|shelf|coach30i|coachstrength)\/)?[a-z0-9_]+\.json$/;
 const RELEASE_CACHE=/^moyzal-v(\d+)(?:-[a-z0-9]+)*$/;
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll([...new Set([...F,...FEATURED_BLOCK_FILES])].map(u=>new Request(u,{cache:'reload'})))))});
 async function activateRelease(){
