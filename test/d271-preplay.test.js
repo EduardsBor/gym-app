@@ -139,7 +139,7 @@ test('granting body consent writes an append-only log row before user_state is u
   const logs = cloud.inserts.filter(x => x.table === 'health_consent_log');
   assert.ok(logs.length >= 1, 'consent log was sent');
   assert.equal(logs[0].row.action, 'grant');
-  assert.equal(logs[0].row.text_version, '2026-11-21');
+  assert.equal(logs[0].row.text_version, '2026-12-02');
   assert.ok(!('user_id' in logs[0].row), 'user_id is set by the server trigger, not the client');
   const ups = cloud.upserts.filter(x => x.table === 'user_state');
   assert.ok(ups.length > before || ups.length >= 1, 'profile upserted after the log');

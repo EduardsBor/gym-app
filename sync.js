@@ -293,7 +293,7 @@
     S.updatedAt=Math.max(S.updatedAt||0,remoteAt||0,Date.now());
     seedFirstWorkoutFlag();
   }
-  const HEALTH_CONSENT_TEXT_V='2026-11-21';
+  const HEALTH_CONSENT_TEXT_V='2026-12-02';
   function isAccountDeletedErr(e){
     const m=(e&&(e.message||e.code||e.code_||e))+'';
     return /account_deleted/i.test(m);
@@ -313,7 +313,7 @@
       const row=q[0];
       const {error}=await sb.from('health_consent_log').insert({
         action:row.action,
-        text_version:row.text_version||HEALTH_CONSENT_TEXT_V,
+        text_version:row.text_version||'2026-11-21',
         created_at:row.at||new Date().toISOString()
       });
       // Журнал не должен останавливать синхронизацию (таблицы ещё нет / сбой): очередь остаётся до следующего раза.

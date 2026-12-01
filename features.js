@@ -51,10 +51,45 @@ const _body=body;body=function(){$('#title').textContent='Тело';if(!S.consen
  if(!can('girths'))bM='weight';_body();
  if(!can('girths')){app.querySelectorAll('[data-bm]').forEach(b=>{if(b.dataset.bm!=='weight')b.remove()});
   const c=app.querySelector('[data-bm]'),card=c&&c.closest&&c.closest('.card');if(card)card.insertAdjacentHTML('beforeend','<button class="full sm" style="margin-top:8px" data-pw="Обхваты тела и тренды — по подписке">🔒 Обхваты — по подписке</button>')}};
-function consentView(){$('#title').textContent='Согласие';app.innerHTML=`<div class="card consent"><div style="font-size:34px">🛡️</div><h2 style="margin-top:4px">Данные о здоровье</h2>
- <p>Вес, обхваты, процент жира, рост и фото тела — это <b>данные о здоровье</b>. По GDPR (ст. 9) их можно обрабатывать только с твоего явного согласия.</p>
- <ul><li>На этом устройстве данные хранятся в браузере.</li><li>Если войдёшь в аккаунт, программа, история и настройки синхронизируются с облаком в ЕС (Supabase). Замеры тела — только при этом согласии. Фото тела остаются на устройстве и в облако не загружаются.</li><li>Используются только чтобы показать твои графики и прогресс.</li><li>Согласие можно отозвать, а данные — экспортировать или удалить в «Профиле».</li><li>Анонимную аналитику можно включить отдельно в «Профиле».</li></ul>
- <label class="li"><input type="checkbox" id="cs" style="width:28px;min-height:28px"><span class="grow">Я даю явное согласие на хранение и обработку моих данных о теле в этом приложении.</span></label>
+const HEALTH_NOTICE = {
+  "ru": {
+    "purpose": "С твоего согласия GymCaptain использует данные о здоровье для подбора упражнений, расчёта нагрузки и калорий и отображения прогресса.",
+    "scope": "После входа в аккаунт в облако Supabase в ЕС могут передаваться следующие данные:",
+    "fields": [
+      "вес, рост, обхваты, процент жира и заметки к замерам;",
+      "возраст, пол, ограничения и отметки о боли;",
+      "сводка пульса, расчётный расход калорий и способ расчёта."
+    ],
+    "withdraw": "Изображения тела хранятся на устройстве. После отзыва согласия в Профиле следующая успешная синхронизация удалит перечисленные поля из облачной копии. История занятий сохранится. Копии, ранее полученные другими устройствами, могут остаться на них.",
+    "agree": "Даю явное согласие на обработку перечисленных данных и их синхронизацию после входа в аккаунт."
+  },
+  "en": {
+    "purpose": "With your consent, GymCaptain uses health data to select exercises, calculate training loads, estimate calories burned and show your progress.",
+    "scope": "After you sign in, the following data may be synced to Supabase cloud storage in the EU:",
+    "fields": [
+      "weight, height, body measurements, body fat percentage and measurement notes;",
+      "age, sex, exercise limitations and pain flags;",
+      "heart rate summaries, estimated calories burned and the calculation method."
+    ],
+    "withdraw": "Body photos stay on your device. If you withdraw consent in Profile, the next successful sync removes these fields from your cloud copy. Your workout history stays available. Copies previously downloaded to other devices may remain on them.",
+    "agree": "I explicitly consent to GymCaptain processing the data listed above and syncing it after I sign in."
+  },
+  "lv": {
+    "purpose": "Ar tavu piekrišanu GymCaptain izmanto veselības datus, lai izvēlētos vingrinājumus, aprēķinātu treniņu slodzi, novērtētu sadedzināto kaloriju daudzumu un parādītu tavu progresu.",
+    "scope": "Pēc pieteikšanās kontā ar Supabase mākoņkrātuvi Eiropas Savienībā var sinhronizēt šādus datus:",
+    "fields": [
+      "svaru, augumu, ķermeņa apkārtmērus, ķermeņa tauku procentuālo daudzumu un piezīmes par mērījumiem;",
+      "vecumu, dzimumu, fiziskās slodzes ierobežojumus un atzīmes par sāpēm;",
+      "pulsa kopsavilkumu, aprēķināto sadedzināto kaloriju daudzumu un aprēķina metodi."
+    ],
+    "withdraw": "Ķermeņa fotoattēli paliek tavā ierīcē. Ja profilā atsauksi piekrišanu, nākamajā veiksmīgajā sinhronizācijas reizē norādītie dati tiks dzēsti no mākoņkopijas. Treniņu vēsture saglabāsies. Iepriekš citās ierīcēs lejupielādētās kopijas var tajās saglabāties.",
+    "agree": "Es nepārprotami piekrītu, ka GymCaptain apstrādā norādītos datus un pēc pieteikšanās kontā tos sinhronizē."
+  }
+};
+function consentView(){const notice=HEALTH_NOTICE[LANG]||HEALTH_NOTICE.ru;$('#title').textContent='Согласие';app.innerHTML=`<div class="card consent"><div style="font-size:34px">🛡️</div><h2 style="margin-top:4px">Данные о здоровье</h2>
+ <p>${notice.purpose}</p><p>${notice.scope}</p><ul>${notice.fields.map(field=>`<li>${field}</li>`).join('')}</ul><p>${notice.withdraw}</p>
+ <p>Анонимную аналитику можно включить отдельно в «Профиле».</p>
+ <label class="li"><input type="checkbox" id="cs" style="width:28px;min-height:28px"><span class="grow">${notice.agree}</span></label>
  <button class="pri full" id="csok" disabled>Согласен — продолжить</button><button class="full" id="cspol" style="margin-top:8px">Политика конфиденциальности</button></div>
  <p class="mut">Без согласия раздел «Тело» не сохраняет никаких данных. Остальные функции работают как обычно.</p>`;
  $('#cs').onchange=e=>$('#csok').disabled=!e.target.checked;$('#csok').onclick=()=>{S.consentHealth={v:1,at:new Date().toISOString()};if(typeof mzLogHealthConsent==='function')mzLogHealthConsent('grant');save();toast('Согласие сохранено');body()};$('#cspol').onclick=()=>legal('privacy','body')}

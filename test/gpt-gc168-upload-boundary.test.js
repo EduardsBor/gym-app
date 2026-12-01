@@ -75,10 +75,24 @@ test('GC-168: offline Profile withdrawal reaches two devices; explicit later con
   const t=Date.now();
   setConsentClock(a,t);
   await a.signIn(user);
-  grantViaBody(a);
+  a.run('S.weightKg=70; S.height=172; S.age=35; S.prof={sex:"f",lim:["k"]}; save()');
   await a.addWorkout(W('w',2000,health));
   await a.sync();
+  const cloudProfile=()=>srv.rows.get(user.id).payload;
+  assertScrubbed(cloudWorkout(srv,'w'));
+  for(const key of ['weightKg','height','age','body']) assert.equal(Object.hasOwn(cloudProfile(),key),false);
+  assert.equal(cloudProfile().prof.sex,undefined);
+  assert.equal(cloudProfile().prof.lim,undefined);
+  grantViaBody(a);
+  a.run('S.body=[{id:"measurement",date:"2026-12-01",weight:70,waist:80,fat:18,note:"sample"}]; save()');
+  await a.sync();
   assertHealth(cloudWorkout(srv,'w'));
+  assert.equal(cloudProfile().age,35);
+  assert.equal(cloudProfile().height,172);
+  assert.equal(cloudProfile().weightKg,70);
+  assert.equal(cloudProfile().prof.sex,'f');
+  assert.deepEqual(cloudProfile().prof.lim,['k']);
+  assert.equal(cloudProfile().body[0].note,'sample');
   const b=await start(srv,device('second phone'));
   await b.signIn(user);
   await b.sync();
@@ -94,11 +108,15 @@ test('GC-168: offline Profile withdrawal reaches two devices; explicit later con
   await a.fire('online');
   assertScrubbed(cloudWorkout(srv,'w'));
   assert.equal(srv.rows.get(user.id).payload.consentHealth,null);
+  for(const key of ['weightKg','height','age','body']) assert.equal(Object.hasOwn(cloudProfile(),key),false);
+  assert.equal(cloudProfile().prof.sex,undefined);
+  assert.equal(cloudProfile().prof.lim,undefined);
   assert.equal(srv.rows.get(user.id).payload.healthConsentRevokedAt,new Date(t+1000).toISOString());
   assertHealth(workout(a,'w'));
   await b.sync();
   assertScrubbed(cloudWorkout(srv,'w'));
   assert.equal(b.run('S.consentHealth'),null);
+  assertHealth(workout(b,'w')); // the earlier download is still on the second device
   const c=await start(srv,device('clean browser'));
   await c.signIn(user);
   await c.sync();
@@ -112,6 +130,24 @@ test('GC-168: offline Profile withdrawal reaches two devices; explicit later con
   assert.equal(b.run('S.consentHealth.v'),1);
   assertHealth(workout(b,'w'));
   assert.deepEqual(srv.consent.map(x=>x.row.action),['grant','revoke','grant']);
+  assert.deepEqual(srv.consent.map(x=>x.row.text_version),Array(3).fill('2026-12-02'));
+});
+
+test('D3: consent notice in every language describes the fields, local photos and withdrawal',async()=>{
+  const examples={
+    ru:['пульса','калорий','ограничения','боли','возраст','пол','Изображения','могут остаться'],
+    lv:['pulsa','kaloriju','ierobežojumus','sāpēm','vecumu','dzimumu','fotoattēli','var tajās saglabāties'],
+    en:['heart rate','calories','limitations','pain','age','sex','photos','may remain']
+  };
+  for(const [lang,phrases] of Object.entries(examples)){
+    const dev=device(lang);
+    dev.ls.set('gym',JSON.stringify({lang}));
+    const a=await start(server(),dev);
+    a.run('consentView()');
+    const html=a.run('app.innerHTML');
+    for(const phrase of phrases) assert.ok(html.includes(phrase),lang+': '+phrase);
+    assert.match(html,/id="csok" disabled/);
+  }
 });
 
 test('GC-168: a newer sanitized cloud version does not erase local metrics for the matching workout',async()=>{

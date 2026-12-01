@@ -123,6 +123,7 @@ function launch(srv, dev) {
   };
   const listeners = {};
   const g = {
+    MutationObserver: class { observe() {} },
     console, setTimeout() { return 0; }, clearTimeout() {}, setInterval() { return 0; }, clearInterval() {}, scrollTo() {}, crypto: require('crypto').webcrypto,
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); }, prompt() { return null; }, confirm() { return true; }, alert() {}, URL, Blob, TextEncoder,
     navigator: { language: 'ru', languages: ['ru'], get onLine() { return dev.online; }, storage: { persist() { return Promise.resolve(true); } } },
