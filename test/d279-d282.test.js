@@ -110,6 +110,10 @@ test('D-279: profile shows 1.0 (vNNN) from a single SW cache-version source', ()
   vm.runInNewContext(helpers[0] + ';label=appVersionLabel();ver=swCacheVer();', box);
   assert.equal(box.label, '1.0 (v137)');
   assert.equal(box.ver, 'v137');
+  const native = {SW_CACHE:'moyzal-v181-coachloss-complete', APP_VERSION:'1.0',
+    GC_ANDROID_VERSION:'1.0.182 · 182', Capacitor:{getPlatform:()=>'android'}};
+  vm.runInNewContext(helpers[0] + ';label=appVersionLabel();', native);
+  assert.equal(native.label, '1.0.182 · 182 (v181-coachloss-complete)');
   const missing = { SW_CACHE: undefined, APP_VERSION: '1.0', label: '' };
   vm.runInNewContext(helpers[0] + ';label=appVersionLabel();', missing);
   assert.equal(missing.label, '1.0');

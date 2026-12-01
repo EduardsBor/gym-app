@@ -11,6 +11,30 @@
 - `appName`: GymCaptain
 - Первая debug-сборка: `versionName` `1.0`, `versionCode` `1` (`android/app/build.gradle`).
 
+## Кандидат закрытой беты для прямой установки
+
+Версию устанавливает `android/app/build.gradle`. После выданной сборки 181 следующий номер — 182, версия — 1.0.182. Сборка веб-файлов берёт эти значения из Gradle для строки в профиле Android.
+
+В чистой копии нужного коммита с Node 24, JDK 21 и Android SDK 36 выполните:
+
+```sh
+npm ci
+npm run cap:sync
+cd android
+./gradlew :app:assembleRelease
+```
+
+Для обновления старой прямой беты используйте тот же сертификат. Отпечаток SHA-256 ранее выданной сборки 181 — `b2456d2ccc176a3bef1f0d1520c5faec33a7b0908261c576253b19ee21b079c1`. Поместите готовый APK рядом с отчётом по этому коммиту. Команды Android Build Tools ниже запрашивают пароль интерактивно:
+
+```sh
+apksigner sign --ks "$GC_BETA_KEYSTORE" --out GymCaptain-1.0.182-vc182.apk app/build/outputs/apk/release/app-release-unsigned.apk
+apksigner verify --verbose --print-certs GymCaptain-1.0.182-vc182.apk
+aapt dump badging GymCaptain-1.0.182-vc182.apk
+sha256sum GymCaptain-1.0.182-vc182.apk
+```
+
+Перед передачей запишите коммит, номер версии, отпечаток подписанта и контрольную сумму APK. Для проверки обновления на тестовом телефоне установите APK поверх прежнего через `adb install -r` и проверьте историю и начатую тренировку.
+
 ## Что уже есть / что ещё нет
 
 - Иконка и сплеш — стандартные от Capacitor. Подставить свои, когда Бизнес сдаст **B-409**.

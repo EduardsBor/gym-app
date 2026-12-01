@@ -271,7 +271,7 @@ test('D-265: bounce page, manifest intent-filter, plugins, SW', () => {
   assert.match(m, /android\.intent\.category\.BROWSABLE/);
   const pkg = JSON.parse(read('package.json'));
   assert.ok(pkg.devDependencies['@capacitor/browser'] && pkg.devDependencies['@capacitor/app']);
-  assert.match(read('android/app/build.gradle'), /versionCode 9/);
+  assert.ok(Number(read('android/app/build.gradle').match(/versionCode\s+(\d+)/)[1]) > 181);
   const sw = read('sw.js');
   assert.match(read('cache-ver.js'), require('./fixtures/current-release-cache.js').expectedCacheDeclaration);
   assert.match(read('sw.js'), /const C=SW_CACHE/);

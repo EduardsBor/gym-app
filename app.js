@@ -1,7 +1,10 @@
 'use strict';
 const APP_VERSION='1.0';
-function swCacheVer(){const m=typeof SW_CACHE==='string'&&/^moyzal-(v\d+(?:-[a-z]+)?)$/.exec(SW_CACHE);return m?m[1]:''}
-function appVersionLabel(){const v=swCacheVer();return v?APP_VERSION+' ('+v+')':APP_VERSION}
+function swCacheVer(){const m=typeof SW_CACHE==='string'&&/^moyzal-(v\d+(?:-[a-z0-9]+)*)$/.exec(SW_CACHE);return m?m[1]:''}
+function appVersionLabel(){const v=swCacheVer();
+ const native=typeof Capacitor!=='undefined'&&Capacitor.getPlatform?.()==='android'&&typeof GC_ANDROID_VERSION==='string';
+ const version=native?GC_ANDROID_VERSION:APP_VERSION;
+ return v?version+' ('+v+')':version}
 
 const $=s=>document.querySelector(s), app=$('#app');
 const GROUPS=['Грудь','Спина','Ноги','Плечи','Бицепс','Трицепс','Пресс','Кардио'];

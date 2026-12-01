@@ -93,6 +93,15 @@ for (const d of DIRS) {
   copyDir(s, path.join(dest, d));
 }
 
+// Use the checked-in manifest version for the Android profile. The website
+// and iOS continue to display their own web version.
+const gradle = fs.readFileSync(path.join(root, 'android/app/build.gradle'), 'utf8');
+const buildCode = gradle.match(/^\s*versionCode\s+(\d+)\s*$/m);
+const buildName = gradle.match(/^\s*versionName\s+"([^"]+)"\s*$/m);
+if (!buildCode || !buildName) throw new Error('Missing Android build version');
+fs.appendFileSync(path.join(dest, 'cache-ver.js'),
+  '\nvar GC_ANDROID_VERSION=' + JSON.stringify(buildName[1] + ' · ' + buildCode[1]) + ';\n');
+
 const SentryBuild = require('../sentry.js');
 const esbuild = require('esbuild');
 
