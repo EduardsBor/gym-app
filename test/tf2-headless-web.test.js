@@ -1891,3 +1891,36 @@ test('Mass v179: reopening an active advanced pair keeps its exact next set and 
  assert.deepEqual(r.resumed,[true,true,true,true,1,'1']);
  assert.deepEqual(r.progress,[1,1,true,0]);
 });
+
+test('Loss home v180: filters show Jumping Jack intervals, start preserves dose and previous workouts', {skip}, async()=>{
+ const r=await inChrome(oldState('ru',[]),'ru',{},`
+  const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+  const select=(name,value)=>{const el=q('#qf-'+name);if(!el)throw Error('Missing field '+name);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}))};
+  S.workouts.push({id:'older-jump',dayName:'Тест',items:[{exId:'jump',sets:[{r:18,w:'',done:true}]}]});
+  S.autoW=true;
+  const old=JSON.stringify([S.block,S.program,S.prof,S.workouts,S.next]), history=JSON.stringify(S.workouts);
+  go('catalog');click('#toq');select('goal','loss');select('place','b');select('bar','0');select('level','nov');select('days','2');
+  click('#qf-lim-1');
+  click('#qgo');
+  await until(()=>q('#coach30i-status')&&!q('#coach30i-status').hidden);
+  R.restricted=[view,JSON.stringify([S.block,S.program,S.prof,S.workouts,S.next])===old];
+  click('#qf-lim-1');
+  click('#qgo');
+  if(!await until(()=>q('#pstart')))throw Error('Did not reach preview');
+  const first=q('[data-di="0"]');
+  R.preview=[view,PV.gen.blockId,PV.gen.days.length,q('#pstart').disabled,first.textContent.includes('серии по 20 секунд'),JSON.stringify([S.block,S.program,S.prof,S.workouts,S.next])===old];
+  click('#coach30i-kit-confirm');click('#pstart');if(!await until(()=>q('#start')))throw Error('Plan not applied');
+  R.applied=[S.block.id,JSON.stringify(S.workouts)===history,!S.active,S.next];
+  click('#start');
+  const A=S.active,it=A.items.at(-1),i=A.items.length-1;
+  R.started=[it.exId,it.sets[0].r,A.warm.wu.cardio.id,A.cool.cd.cardio.id,JSON.stringify(S.workouts)===history];
+  exOpen('m',i);
+  R.card=[view,document.body.textContent.includes('серии по 20 секунд'),document.body.textContent.includes('40 секунд восстановления'),movekitFile(it.exId,'b')];
+ `,'',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.deepEqual(r.restricted,['quiz',true]);
+ assert.deepEqual(r.preview,['preview','loss_coach_n_h2_v1',32,true,true,true]);
+ assert.deepEqual(r.applied,['loss_coach_n_h2_v1',true,true,0]);
+ assert.deepEqual(r.started,['jump',3,'walk-brisk','walk-brisk',true]);
+ assert.deepEqual(r.card,['ex',true,true,'jumping-jack.mp4']);
+});

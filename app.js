@@ -52,7 +52,7 @@ const LIMN={s:'спина',k:'колени',p:'плечи'};
 const eqOk=(id,a)=>eqAvail(id,eqPlacesOf(a));
 const itemTime=it=>isCardio(it.exId)?it.max*60:it.sets*(40+it.rest),WARM=5,dayMin=(d,a)=>d.est?(typeof blockEstMin==='function'?blockEstMin(d):Math.round(d.est)):Math.round(d.items.reduce((t,i)=>t+itemTime(i),0)/60+WARM+rampN(d,a||(typeof S!=='undefined'&&S.prof)||{}));
 const coachDoseCycles=it=>it?.exId==='mk-prone-y-t-raises'&&it.doseUnit==='cycles'&&!it.sec&&!it.cardio;
-const setTxt=it=>isCardio(it.exId)?it.min+'–'+it.max+' мин':it.sets+'×'+it.min+'–'+it.max+(it.sec?' с':coachDoseCycles(it)?' '+catalogT('циклов'):'')+(it.perSide?' · '+(typeof catalogT==='function'?catalogT('на каждую сторону'):'на каждую сторону'):'');
+const setTxt=it=>isCardio(it.exId)?(it.min===it.max?it.min:it.min+'–'+it.max)+' мин':it.sets+'×'+it.min+'–'+it.max+(it.sec?' с':coachDoseCycles(it)?' '+catalogT('циклов'):'')+(it.perSide?' · '+(typeof catalogT==='function'?catalogT('на каждую сторону'):'на каждую сторону'):'');
 // Разминка: общая (кардио) + динамическая подвижность под мышцы дня + подводящие подходы к первому базовому упражнению.
 // Fradkin 2010, McCrary 2015 (разминка улучшает результат), Behm 2016 (без долгой статической растяжки перед силовой).
 const BWX=new Set(['pu','pull','inv','chin','ppu','bd','mk-diamond-push-ups','bwsq','mk-dumbbell-step-up-low','mk-parralel-bar-dips','nlc','sglb','mk-front-plank','mk-crunches','mk-hanging-knee-raises','rt','dbug','bdog','bpl','mk-rkc-plank','mk-prone-y-t-raises']);
@@ -415,7 +415,15 @@ function coachStrengthId(id){return /^str_coach_[nma]_[hg][234]_v1$/.test(id||''
 const COACH_MASS_RELEASE=Object.freeze(Object.values(COACH_STRENGTH_LEVEL).flatMap(l=>['h','g'].flatMap(p=>[2,3,4].map(n=>'mass_coach_'+l+'_'+p+n+'_v1'))));
 function coachMassId(id){return /^mass_coach_[nma]_[hg][234]_v1$/.test(id||'')}
 function coachMassHomeId(id){return coachMassId(id)&&id.includes('_h')}
-function coachExactId(id){return coach30iId(id)||coachStrengthId(id)||coachMassId(id)}
+const COACH_LOSS_HOME_RELEASE=Object.freeze(Object.values(COACH_STRENGTH_LEVEL).flatMap(l=>[2,3,4].map(n=>'loss_coach_'+l+'_h'+n+'_v1')));
+function coachLossHomeId(id){return /^loss_coach_[nma]_h[234]_v1$/.test(id||'')}
+function coachLossHomeRoute(q){
+ if(!q||q.goal!=='loss'||q.place!=='b'||String(q.bar??'0')!=='0'||!Object.hasOwn(COACH_STRENGTH_LEVEL,q.level)||
+    ![2,3,4].includes(+q.days)||typeof blocksEnabled!=='function'||!blocksEnabled())return null;
+ const id='loss_coach_'+COACH_STRENGTH_LEVEL[q.level]+'_h'+Number(q.days)+'_v1';
+ return COACH_LOSS_HOME_RELEASE.includes(id)?id:null;
+}
+function coachExactId(id){return coach30iId(id)||coachStrengthId(id)||coachMassId(id)||coachLossHomeId(id)}
 function coachMassHomeChoice(q){return q?.goal==='mass'&&q.place==='b'&&String(q.bar??'0')==='0'&&[2,3,4].includes(+q.days)&&typeof blocksEnabled==='function'&&blocksEnabled()}
 function coachMassRoute(q){
  if(!q||q.goal!=='mass'||!Object.hasOwn(COACH_STRENGTH_LEVEL,q.level)||![2,3,4].includes(+q.days)||
@@ -431,7 +439,7 @@ function coachStrengthRoute(q){
  const id='str_coach_'+COACH_STRENGTH_LEVEL[q.level]+'_'+(q.place==='b'?'h':'g')+Number(q.days)+'_v1';
  return COACH_STRENGTH_RELEASE.includes(id)?id:null;
 }
-function coachExactRoute(q){return coach30iRoute(q)||coachStrengthRoute(q)||coachMassRoute(q)}
+function coachExactRoute(q){return coach30iRoute(q)||coachStrengthRoute(q)||coachMassRoute(q)||coachLossHomeRoute(q)}
 function coachSavedPlace(){const id=S.block?.id;return coachMassId(id)?(coachMassHomeId(id)?'d':'g'):(S.prof?.place||'g')}
 function coach30iEquipmentMismatch(){return coachExactId(S.block?.id)&&!eqPlaces().includes(coachSavedPlace())}
 function coachMassEquipmentHTML(){
@@ -445,13 +453,14 @@ function coachMassEquipmentHTML(){
 function coach30iMatch(q,id){
  const b=getBlock(id),frequency=+q.days,expected=frequency===2?32:36;
  if(q.lim?.length||q.acc&&q.acc!=='none'||q.fitNoJump==='unknown')return {status:'RESTRICTION_NOT_COVERED'};
- const strength=coachStrengthId(id),mass=coachMassId(id),homeMass=coachMassHomeId(id),place=homeMass?'d':q.place;
+ const strength=coachStrengthId(id),mass=coachMassId(id),loss=coachLossHomeId(id),homeMass=coachMassHomeId(id),place=homeMass?'d':q.place;
  if(homeMass&&(q.massDumbbells!==true||q.massBench!==true))return {status:'MASS_EQUIPMENT_MISSING'};
- if(!b||b.id!==id||b.goal!==(mass?'mass':strength?'str':'fit')||b.level!==q.level||b.place!==place||
+ if(!b||b.id!==id||b.goal!==(loss?'loss':mass?'mass':strength?'str':'fit')||b.level!==q.level||b.place!==place||
     +b.days_per_week!==frequency||b.workouts?.length!==expected||
-    (q.place==='b'&&b.pullup_bar!==false)||b.coachEdition!==(mass?'mass-v1':strength?'strength-v1':'30i')||
+    (q.place==='b'&&b.pullup_bar!==false)||b.coachEdition!==(loss?'loss-home-v1':mass?'mass-v1':strength?'strength-v1':'30i')||
     !Array.isArray(b.coachEquipment)||!b.coachEquipment.length||
     b.coachEquipment.some(x=>typeof x!=='string'||!x.trim()))return {status:'CONTENT_CONFLICT'};
+ if(loss&&(q.fitNoJump==='1'||q.fitNoJump==='unknown'))return {status:'JUMP_REQUIRED'};
  if(q.fitNoJump==='1'&&b.coachNoJump!==true)return {status:'JUMP_REQUIRED'};
  const a={...q,place,places:place,bar:'0'};
  const gen=planFromBlock(b,a);
@@ -540,7 +549,7 @@ function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();
  const id=coachExactRoute(Q);
  if(id){
   const form=Q,button=$('#qgo');
-  if(coachMassId(id)&&!BLOCKS[id]){
+  if((coachMassId(id)||coachLossHomeId(id))&&!BLOCKS[id]){
    button.disabled=true;await preloadSavedBlock(id);
    if(view!=='quiz'||Q!==form||$('#qgo')!==button)return;
    button.disabled=false;
@@ -548,7 +557,7 @@ function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();
   const a={...Q},r=coach30iMatch(a,id);
   if(r.status!=='match'){
    const status=$('#coach30i-status');status.hidden=false;
-   status.textContent=catalogT(r.status==='RESTRICTION_NOT_COVERED'?'Для выбранного ограничения или акцента нет проверенной программы.':r.status==='MASS_EQUIPMENT_MISSING'?'Подтверди, что у тебя есть и регулируемые гантели, и устойчивая тренировочная скамья.':'Не удалось открыть проверенную программу. Текущий план не изменён.');return;
+   status.textContent=catalogT(r.status==='RESTRICTION_NOT_COVERED'?'Для выбранного ограничения или акцента нет проверенной программы.':r.status==='JUMP_REQUIRED'?'В этой программе есть прыжки. Выбери вариант без прыжков.':r.status==='MASS_EQUIPMENT_MISSING'?'Подтверди, что у тебя есть и регулируемые гантели, и устойчивая тренировочная скамья.':'Не удалось открыть проверенную программу. Текущий план не изменён.');return;
   }
   a.lenLabel=r.gen.timeLabel;const mins=a.lenLabel.match(/\d+/g);if(mins?.length)a.len=+mins.at(-1);
   return preview({name:'Моя программа: '+goalName(a.goal,a.place),desc:'Предпросмотр подбора',a,coachPreview:r},'quiz');
@@ -610,7 +619,7 @@ function renderPreview(){const{pr,gen}=PV,a=pr.a;$('#title').textContent='Про
  app.innerHTML=`<div class="card"><h2 style="margin-top:0">${esc(pr.name)}</h2><div class="mut">${esc(pr.starter?catalogT(desc):desc)}</div><div style="margin-top:8px">${tags(pr.coachPreview&&coachMassHomeId(gen.blockId)?{...a,place:'d'}:a,pr.starter)}</div>${pr.starter?catalogStarterInfo(pr):''}${summary?`<p class="mut" id="catalog-preview-summary">${esc(summary)}</p>`:''}${gen.timeLabel&&!pr.starter?`<p class="mut" style="margin-bottom:0">Реальное время с разминкой и заминкой: ${esc(gen.timeLabel)}${gen.shorter?' — тренировка короче выбранного времени: объём новичка не раздуваем.':''}</p>`:''}${gen.advice?`<p class="mut">${esc(gen.advice)}</p>`:''}${jumpOption}${starterFoundation(pr.blockId)&&starterBaseId(pr.blockId)==='str_nov_3_b_nobar_b36'?`<p class="mut" id="starter-strength-press-path">${esc(catalogT(STARTER_STRENGTH_PRESS_PATH))}</p>`:''}</div>
  ${pr.coachPreview?`<section class="card" id="coach30i-kit"><b>Оборудование программы</b><ul>${pr.coachPreview.equipment.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul><label><input id="coach30i-kit-confirm" type="checkbox"> У меня есть всё указанное оборудование</label><p class="mut">Текущий план изменится только после подтверждения.</p>${pr.coachPreview.hint?'<p class="mut" id="strength-overload-hint">'+esc(catalogT(pr.coachPreview.hint))+'</p>':''}</section>`:''}
  ${mass?startButton:''}
- ${gen.days.length>4?'<p class="mut">Нажми на тренировку, чтобы открыть упражнения.</p>':''}${gen.days.map((d,di)=>`${weekHead(gen.days,di)}<details class="card dayc"${gen.days.length<=4||di===PV.open?' open':''} data-di="${di}"><summary><b>${esc(workoutLabel(d,di))}</b> <span class="mut">≈ ${dayMin(d,a)} мин · ${d.items.length} упражн.</span></summary>${coachPairGroupHTML(d)}${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d):''}${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,a).min} мин</span></summary>${warmHTML(warmPlan(d,a))}</details>`}${d.items.map((it,ii)=>`<div class="li"><div class="grow">${esc(exBy(it.exId).name)}${d.coachPairs?'':strengthLeadInHTML(it)}</div>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span>${!pr.coachPreview&&starterSwapAvailable(it.exId,pr.starter?starterHomeContext(pr.blockId,PV.noJump?2:1,a):a,it)?`<button class="sm" data-sw="${di},${ii}" aria-label="Заменить">⇄</button>`:''}</div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}</details>`).join('')}
+ ${gen.days.length>4?'<p class="mut">Нажми на тренировку, чтобы открыть упражнения.</p>':''}${gen.days.map((d,di)=>`${weekHead(gen.days,di)}<details class="card dayc"${gen.days.length<=4||di===PV.open?' open':''} data-di="${di}"><summary><b>${esc(workoutLabel(d,di))}</b> <span class="mut">≈ ${dayMin(d,a)} мин · ${d.items.length} упражн.</span></summary>${coachPairGroupHTML(d)}${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d):''}${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,a).min} мин</span></summary>${warmHTML(warmPlan(d,a))}</details>`}${d.items.map((it,ii)=>`<div class="li"><div class="grow">${esc(exBy(it.exId).name)}${d.coachPairs?'':strengthLeadInHTML(it)}${coachLossHomeId(gen.blockId)&&it.exId==='jump'?'<div class="mut">'+esc(it.shelfNote)+'</div>':''}</div>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span>${!pr.coachPreview&&starterSwapAvailable(it.exId,pr.starter?starterHomeContext(pr.blockId,PV.noJump?2:1,a):a,it)?`<button class="sm" data-sw="${di},${ii}" aria-label="Заменить">⇄</button>`:''}</div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}</details>`).join('')}
  <h2>Почему программа построена так</h2><div class="card">${gen.why.map(([t,r])=>`<p style="margin:6px 0">• ${t} ${r.length?`<span class="mut">${r.map(k=>'['+(refs.indexOf(k)+1)+']').join('')}</span>`:''}</p>`).join('')}
  <div class="mut" style="font-size:12px;margin-top:10px">${refs.map((k,i)=>`<p>[${i+1}] ${SRC[k]}</p>`).join('')}</div></div>
  ${mass?'':startButton}<button class="full" id="pback" style="margin:8px 0 20px">← Назад</button>`;
@@ -818,13 +827,13 @@ function coachPairBind(A,inDetail=false){
 function startW(i){
  const coachWorkout=coachExactId(S.block?.id);
  if(coachWorkout&&S.active)return;
- if(S.block?.id==='mass_coach_a_h2_v1'&&S.prof?.lim?.length){toast('Для выбранного ограничения или акцента нет проверенной программы.');return}
+ if((S.block?.id==='mass_coach_a_h2_v1'||coachLossHomeId(S.block?.id))&&S.prof?.lim?.length){toast('Для выбранного ограничения или акцента нет проверенной программы.');return}
  if(coach30iEquipmentMismatch()){toast('Выбери профиль оборудования, который соответствует месту программы.');return}
  if(coach30iWeek3Applies(S,i)&&!['light','full'].includes(S.block.coachWeek3))return coach30iWeek3Ask(i);
  const previousActive=S.active,src=coach30iWeek3Day(S,i),d=typeof blockNoBarSavedDay==='function'?blockNoBarSavedDay(src):src;
  if(S.block?.id==='mass_coach_a_h2_v1'&&!coachPairOrder(d?.items,d?.coachPairs)){toast('Не удалось открыть порядок подходов. Текущий план не изменён.');return}
  const tw=!!(d.wu&&typeof wuRows==='function');S.active={id:'w'+Date.now(),start:Date.now(),dayIdx:i,dayName:d.name,n:dayNum(d,i),blk:coachWorkout||typeof blockActive==='function'&&blockActive()?S.block.id:undefined,...(coachWorkout?{eqProfile:eqActiveId()}:{}),...(coachMassId(S.block?.id)&&d.deload?{dl:'block'}:{}),...(S.block?.id==='mass_coach_a_h2_v1'?{coachPairs:d.coachPairs.map(seq=>seq.slice())}:{}),notes:'',warm:tw?{t:1,wu:d.wu,c:wuRows(d.wu).map(()=>false)}:(()=>{const P=warmPlan(d,S.prof);return{P,c:warmItems(P).map(()=>false)}})(),cool:d.cd&&typeof cdRows==='function'?{cd:d.cd,c:cdRows(d.cd).map(()=>false)}:null,
- items:d.items.map(it=>{const l=S.autoW!==false&&!(coachMassId(S.block?.id)&&d.deload)?lastSets(it.exId,null,it.doseUnit):null;return{exId:it.exId,ns:it.sets,rest:it.rest,min:it.min,max:it.max,sec:it.sec?1:0,...(it.perSide===true?{perSide:true}:{}),...shelfCoaching(it),sets:Array.from({length:it.sets},(_,k)=>{const p=l&&(l[k]||l[l.length-1]);return{w:p?p.w:'',r:coachMassId(S.block?.id)?it.max:p?p.r:it.max,pf:!!p,done:false}})}})};
+ items:d.items.map(it=>{const authoredJump=coachLossHomeId(S.block?.id)&&it.exId==='jump';const l=!authoredJump&&S.autoW!==false&&!(coachMassId(S.block?.id)&&d.deload)?lastSets(it.exId,null,it.doseUnit):null;return{exId:it.exId,ns:it.sets,rest:it.rest,min:it.min,max:it.max,sec:it.sec?1:0,...(it.perSide===true?{perSide:true}:{}),...shelfCoaching(it),sets:Array.from({length:it.sets},(_,k)=>{const p=l&&(l[k]||l[l.length-1]);return{w:p?p.w:'',r:coachMassId(S.block?.id)?it.max:p?p.r:it.max,pf:!!p,done:false}})}})};
  const mode=S.block&&starterHomeMode(S.active.blk,S.block.starterMode);if(mode)S.active.starterMode=mode;
  // A matched workout must be durably started before exposing its active clock.
  if(!save()&&coachWorkout){S.active=previousActive;return}
