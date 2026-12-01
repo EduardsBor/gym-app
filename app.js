@@ -417,13 +417,20 @@ function coachMassId(id){return /^mass_coach_[nma]_[hg][234]_v1$/.test(id||'')}
 function coachMassHomeId(id){return coachMassId(id)&&id.includes('_h')}
 const COACH_LOSS_HOME_RELEASE=Object.freeze(Object.values(COACH_STRENGTH_LEVEL).flatMap(l=>[2,3,4].map(n=>'loss_coach_'+l+'_h'+n+'_v1')));
 function coachLossHomeId(id){return /^loss_coach_[nma]_h[234]_v1$/.test(id||'')}
+function coachLossGymId(id){return /^loss_coach_[nma]_g[234]_v1$/.test(id||'')}
+function coachLossId(id){return coachLossHomeId(id)||coachLossGymId(id)}
+function coachLossGymRoute(q){
+ if(!q||q.goal!=='loss'||q.place!=='g'||!Object.hasOwn(COACH_STRENGTH_LEVEL,q.level)||
+    ![2,3,4].includes(+q.days)||typeof blocksEnabled!=='function'||!blocksEnabled())return null;
+ return 'loss_coach_'+COACH_STRENGTH_LEVEL[q.level]+'_g'+Number(q.days)+'_v1';
+}
 function coachLossHomeRoute(q){
  if(!q||q.goal!=='loss'||q.place!=='b'||String(q.bar??'0')!=='0'||!Object.hasOwn(COACH_STRENGTH_LEVEL,q.level)||
     ![2,3,4].includes(+q.days)||typeof blocksEnabled!=='function'||!blocksEnabled())return null;
  const id='loss_coach_'+COACH_STRENGTH_LEVEL[q.level]+'_h'+Number(q.days)+'_v1';
  return COACH_LOSS_HOME_RELEASE.includes(id)?id:null;
 }
-function coachExactId(id){return coach30iId(id)||coachStrengthId(id)||coachMassId(id)||coachLossHomeId(id)}
+function coachExactId(id){return coach30iId(id)||coachStrengthId(id)||coachMassId(id)||coachLossId(id)}
 function coachMassHomeChoice(q){return q?.goal==='mass'&&q.place==='b'&&String(q.bar??'0')==='0'&&[2,3,4].includes(+q.days)&&typeof blocksEnabled==='function'&&blocksEnabled()}
 function coachMassRoute(q){
  if(!q||q.goal!=='mass'||!Object.hasOwn(COACH_STRENGTH_LEVEL,q.level)||![2,3,4].includes(+q.days)||
@@ -439,7 +446,7 @@ function coachStrengthRoute(q){
  const id='str_coach_'+COACH_STRENGTH_LEVEL[q.level]+'_'+(q.place==='b'?'h':'g')+Number(q.days)+'_v1';
  return COACH_STRENGTH_RELEASE.includes(id)?id:null;
 }
-function coachExactRoute(q){return coach30iRoute(q)||coachStrengthRoute(q)||coachMassRoute(q)||coachLossHomeRoute(q)}
+function coachExactRoute(q){return coach30iRoute(q)||coachStrengthRoute(q)||coachMassRoute(q)||coachLossHomeRoute(q)||coachLossGymRoute(q)}
 function coachSavedPlace(){const id=S.block?.id;return coachMassId(id)?(coachMassHomeId(id)?'d':'g'):(S.prof?.place||'g')}
 function coach30iEquipmentMismatch(){return coachExactId(S.block?.id)&&!eqPlaces().includes(coachSavedPlace())}
 function coachMassEquipmentHTML(){
@@ -453,14 +460,14 @@ function coachMassEquipmentHTML(){
 function coach30iMatch(q,id){
  const b=getBlock(id),frequency=+q.days,expected=frequency===2?32:36;
  if(q.lim?.length||q.acc&&q.acc!=='none'||q.fitNoJump==='unknown')return {status:'RESTRICTION_NOT_COVERED'};
- const strength=coachStrengthId(id),mass=coachMassId(id),loss=coachLossHomeId(id),homeMass=coachMassHomeId(id),place=homeMass?'d':q.place;
+ const strength=coachStrengthId(id),mass=coachMassId(id),loss=coachLossId(id),homeMass=coachMassHomeId(id),place=homeMass?'d':q.place;
  if(homeMass&&(q.massDumbbells!==true||q.massBench!==true))return {status:'MASS_EQUIPMENT_MISSING'};
  if(!b||b.id!==id||b.goal!==(loss?'loss':mass?'mass':strength?'str':'fit')||b.level!==q.level||b.place!==place||
     +b.days_per_week!==frequency||b.workouts?.length!==expected||
-    (q.place==='b'&&b.pullup_bar!==false)||b.coachEdition!==(loss?'loss-home-v1':mass?'mass-v1':strength?'strength-v1':'30i')||
+    (q.place==='b'&&b.pullup_bar!==false)||b.coachEdition!==(loss?(coachLossGymId(id)?'loss-gym-v1':'loss-home-v1'):mass?'mass-v1':strength?'strength-v1':'30i')||
     !Array.isArray(b.coachEquipment)||!b.coachEquipment.length||
     b.coachEquipment.some(x=>typeof x!=='string'||!x.trim()))return {status:'CONTENT_CONFLICT'};
- if(loss&&(q.fitNoJump==='1'||q.fitNoJump==='unknown'))return {status:'JUMP_REQUIRED'};
+ if(coachLossHomeId(id)&&q.fitNoJump==='1')return {status:'JUMP_REQUIRED'};
  if(q.fitNoJump==='1'&&b.coachNoJump!==true)return {status:'JUMP_REQUIRED'};
  const a={...q,place,places:place,bar:'0'};
  const gen=planFromBlock(b,a);
@@ -549,7 +556,7 @@ function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();
  const id=coachExactRoute(Q);
  if(id){
   const form=Q,button=$('#qgo');
-  if((coachMassId(id)||coachLossHomeId(id))&&!BLOCKS[id]){
+  if((coachMassId(id)||coachLossId(id))&&!BLOCKS[id]){
    button.disabled=true;await preloadSavedBlock(id);
    if(view!=='quiz'||Q!==form||$('#qgo')!==button)return;
    button.disabled=false;
@@ -827,13 +834,13 @@ function coachPairBind(A,inDetail=false){
 function startW(i){
  const coachWorkout=coachExactId(S.block?.id);
  if(coachWorkout&&S.active)return;
- if((S.block?.id==='mass_coach_a_h2_v1'||coachLossHomeId(S.block?.id))&&S.prof?.lim?.length){toast('Для выбранного ограничения или акцента нет проверенной программы.');return}
+ if((S.block?.id==='mass_coach_a_h2_v1'||coachLossId(S.block?.id))&&S.prof?.lim?.length){toast('Для выбранного ограничения или акцента нет проверенной программы.');return}
  if(coach30iEquipmentMismatch()){toast('Выбери профиль оборудования, который соответствует месту программы.');return}
  if(coach30iWeek3Applies(S,i)&&!['light','full'].includes(S.block.coachWeek3))return coach30iWeek3Ask(i);
  const previousActive=S.active,src=coach30iWeek3Day(S,i),d=typeof blockNoBarSavedDay==='function'?blockNoBarSavedDay(src):src;
  if(S.block?.id==='mass_coach_a_h2_v1'&&!coachPairOrder(d?.items,d?.coachPairs)){toast('Не удалось открыть порядок подходов. Текущий план не изменён.');return}
  const tw=!!(d.wu&&typeof wuRows==='function');S.active={id:'w'+Date.now(),start:Date.now(),dayIdx:i,dayName:d.name,n:dayNum(d,i),blk:coachWorkout||typeof blockActive==='function'&&blockActive()?S.block.id:undefined,...(coachWorkout?{eqProfile:eqActiveId()}:{}),...(coachMassId(S.block?.id)&&d.deload?{dl:'block'}:{}),...(S.block?.id==='mass_coach_a_h2_v1'?{coachPairs:d.coachPairs.map(seq=>seq.slice())}:{}),notes:'',warm:tw?{t:1,wu:d.wu,c:wuRows(d.wu).map(()=>false)}:(()=>{const P=warmPlan(d,S.prof);return{P,c:warmItems(P).map(()=>false)}})(),cool:d.cd&&typeof cdRows==='function'?{cd:d.cd,c:cdRows(d.cd).map(()=>false)}:null,
- items:d.items.map(it=>{const authoredJump=coachLossHomeId(S.block?.id)&&it.exId==='jump';const l=!authoredJump&&S.autoW!==false&&!(coachMassId(S.block?.id)&&d.deload)?lastSets(it.exId,null,it.doseUnit):null;return{exId:it.exId,ns:it.sets,rest:it.rest,min:it.min,max:it.max,sec:it.sec?1:0,...(it.perSide===true?{perSide:true}:{}),...shelfCoaching(it),sets:Array.from({length:it.sets},(_,k)=>{const p=l&&(l[k]||l[l.length-1]);return{w:p?p.w:'',r:coachMassId(S.block?.id)?it.max:p?p.r:it.max,pf:!!p,done:false}})}})};
+ items:d.items.map(it=>{const authoredCardio=(coachLossHomeId(S.block?.id)&&it.exId==='jump')||(coachLossGymId(S.block?.id)&&it.exId==='mk-indoor-cycling-spin');const l=!authoredCardio&&S.autoW!==false&&!(coachMassId(S.block?.id)&&d.deload)?lastSets(it.exId,null,it.doseUnit):null;return{exId:it.exId,ns:it.sets,rest:it.rest,min:it.min,max:it.max,sec:it.sec?1:0,...(it.perSide===true?{perSide:true}:{}),...shelfCoaching(it),sets:Array.from({length:it.sets},(_,k)=>{const p=l&&(l[k]||l[l.length-1]);return{w:p?p.w:'',r:coachMassId(S.block?.id)?it.max:p?p.r:it.max,pf:!!p,done:false}})}})};
  const mode=S.block&&starterHomeMode(S.active.blk,S.block.starterMode);if(mode)S.active.starterMode=mode;
  // A matched workout must be durably started before exposing its active clock.
  if(!save()&&coachWorkout){S.active=previousActive;return}

@@ -281,7 +281,7 @@ function cdRows(cd) {
     const d = phaseCardioDose(cd.cardio), x = cd.cardio.note || '';
     // D-264: gym spin-bike cooldown → same «Лёгкое кардио» row as D-261 (clip, caption, duration kept).
     // Home walk-brisk in cooldown only → «Лёгкая ходьба»; the cardio-block name stays «Быстрая ходьба».
-    if (pl === 'g' && cd.cardio.id === 'mk-indoor-cycling-spin')
+    if (pl === 'g' && cd.cardio.id === 'mk-indoor-cycling-spin' && cd.coachExactCardio !== true)
       rows.push({ id: 'mk-incline-treadmill-walk', n: 'Лёгкое кардио', d, x, c: CAP_G });
     else if (pl !== 'g' && cd.cardio.id === 'walk-brisk')
       rows.push({ id: 'walk-brisk', n: 'Лёгкая ходьба', d, x, c: CAP_H });

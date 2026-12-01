@@ -1924,3 +1924,35 @@ test('Loss home v180: filters show Jumping Jack intervals, start preserves dose 
  assert.deepEqual(r.started,['jump',3,'walk-brisk','walk-brisk',true]);
  assert.deepEqual(r.card,['ex',true,true,'jumping-jack.mp4']);
 });
+
+test('Loss gym v181: all 9 filters preview authored cycling and one starts without changing previous history', {skip}, async()=>{
+ const r=await inChrome(oldState('ru',[]),'ru',{},`
+  const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+  const select=(name,value)=>{const el=q('#qf-'+name);if(!el)throw Error('Missing '+name);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}))};
+  const spin='mk-indoor-cycling-spin';
+  S.workouts.push({id:'older-cycle',dayName:'Тест',items:[{exId:spin,sets:[{r:48,w:'',done:true}]}]});
+  S.autoW=true;
+  const source=()=>JSON.stringify([S.block,S.program,S.prof,S.workouts,S.next]);
+  const old=source(), history=JSON.stringify(S.workouts);
+  go('catalog');click('#toq');select('goal','loss');select('place','g');
+  const results=[];
+  for(const level of ['nov','mid','adv'])for(const days of [2,3,4]){
+   select('level',level);select('days',String(days));click('#qgo');
+   if(!await until(()=>q('#pstart')))throw Error('No preview '+level+days);
+   const p=PV.gen,d=p.days[0],it=d.items.at(-1);
+   results.push([p.blockId,p.days.length,it.exId,wuRows(d.wu)[0].id,cdRows(d.cd)[0].id,q('#pstart').disabled,source()===old]);
+   if(level!=='adv'||days!==4)click('#pback');
+  }
+  click('#coach30i-kit-confirm');click('#pstart');if(!await until(()=>q('#start')))throw Error('Plan not applied');
+  R.applied=[S.block.id,JSON.stringify(S.workouts)===history,!S.active,S.next];
+  click('#start');const A=S.active,it=A.items.at(-1);
+  R.started=[it.exId,it.sets[0].r,it.max,it.max<48,A.warm.wu.cardio.id,cdRows(A.cool.cd)[0].id,JSON.stringify(S.workouts)===history];
+  R.routes=results;
+ `,'',true,390);
+ assert.deepEqual(r.errors,[]);
+ const spin='mk-indoor-cycling-spin';
+ assert.deepEqual(r.routes,['n','m','a'].flatMap(l=>[2,3,4].map(n=>['loss_coach_'+l+'_g'+n+'_v1',n===2?32:36,spin,spin,spin,true,true])));
+ assert.deepEqual(r.applied,['loss_coach_a_g4_v1',true,true,0]);
+ assert.equal(r.started[1],r.started[2]);
+ assert.deepEqual([r.started[0],...r.started.slice(3)],[spin,true,spin,spin,true]);
+});

@@ -72,7 +72,7 @@ let R2_ON=false;
 let R2_ACTIVE=['mass_nov_4_g_b36','mass_nov_4_b_nobar_b36','mass_nov_5_g_b35','mass_nov_6_g_b36','fit_nov_6_g_b36'];
 function r2On(id){return!!id&&R2_READY.includes(id)&&!R2_BLOCKED.includes(id)&&(R2_ON||R2_ACTIVE.includes(id))}
 function blockR2For(id){return r2On(id)?id+'_r2':id}
-function blockFilePath(id){return R2_OF[id]?('data/blocks/r2/'+id+'.json'):/^fit_gf_[bma]_[hg][234]_30i$/.test(id||'')?('data/blocks/coach30i/'+id+'.json'):/^str_coach_[nma]_[hg][234]_v1$/.test(id||'')?('data/blocks/coachstrength/'+id+'.json'):/^mass_coach_[nma]_[hg][234]_v1$/.test(id||'')?('data/blocks/coachmass/'+id+'.json'):/^loss_coach_[nma]_h[234]_v1$/.test(id||'')?('data/blocks/coachloss/'+id+'.json'):(typeof starterBaseId==='function'&&starterBaseId(id)!==id)?('data/blocks/shelf/'+id+'.json'):BLOCK_VARIANT_OF[id]?('data/blocks/variants/'+id+'.json'):('data/blocks/'+id+'.json')}
+function blockFilePath(id){return R2_OF[id]?('data/blocks/r2/'+id+'.json'):/^fit_gf_[bma]_[hg][234]_30i$/.test(id||'')?('data/blocks/coach30i/'+id+'.json'):/^str_coach_[nma]_[hg][234]_v1$/.test(id||'')?('data/blocks/coachstrength/'+id+'.json'):/^mass_coach_[nma]_[hg][234]_v1$/.test(id||'')?('data/blocks/coachmass/'+id+'.json'):/^loss_coach_[nma]_[hg][234]_v1$/.test(id||'')?('data/blocks/coachloss/'+id+'.json'):(typeof starterBaseId==='function'&&starterBaseId(id)!==id)?('data/blocks/shelf/'+id+'.json'):BLOCK_VARIANT_OF[id]?('data/blocks/variants/'+id+'.json'):('data/blocks/'+id+'.json')}
 
 function fetchBlockFile(id){
   if(!/^[a-z0-9_]+$/.test(String(id||''))||typeof XMLHttpRequest==='undefined')return null;
