@@ -45,6 +45,37 @@
   META[id]=meta; LIB[id]=lib; LIB_EN[id]=libEn; LIB_LV[id]=libLv; TECH[id]=tech; TECH_EN[id]=techEn; TECH_LV[id]=techLv; NO_ANIM.add(id); DICT.push([name,en,lv]);
 });
 
+// Separate technique variants for Coach 30i. Do not change any legacy exercise identity or prescription.
+[
+ ['coach30i-push-up-pause','pu','Отжимания от пола с паузой','Pause push-up','Atspiešanās ar pauzi','b|p'],
+ ['coach30i-brisk-walk','walk-brisk','Быстрая ходьба','Brisk walking','Ātra iešana','gb|'],
+ ['coach30i-rdl-bodyweight','sl-rdl','Румынская тяга на одной ноге без веса','Single-leg bodyweight Romanian deadlift','Rumāņu vilkme uz vienas kājas bez svara','b|s']
+].forEach(([id,base,name,en,lv,meta])=>{
+ const source=EX.find(e=>e.id===base);
+ if(!source)return;
+ COACH_30I_EX[id]={id,name,group:source.group};META[id]=meta;
+ LIB_ONLY.add(id);NO_ANIM.add(id);DICT.push([name,en,lv]);
+ for(const lib of [LIB,LIB_EN,LIB_LV])if(lib[base])lib[id]=lib[base].slice();
+});
+TECH['coach30i-push-up-pause']=[[
+ 'Прими упор лёжа. Держи корпус прямым и опускайся подконтрольно.',
+ 'Задержись в нижней точке на 1 секунду без опоры грудью на пол, затем выжмись вверх.'
+]];
+TECH_EN['coach30i-push-up-pause']=[[
+ 'Start in a high plank. Keep your body straight and lower with control.',
+ 'Hold for one second at the bottom without resting on the floor, then press up.'
+]];
+TECH_LV['coach30i-push-up-pause']=[[
+ 'Ieņem balstu guļus. Turi ķermeni taisnu un kontrolēti laidies lejup.',
+ 'Apakšējā punktā ietur vienas sekundes pauzi, neatbalstot krūtis pret grīdu, tad spiedies augšup.'
+]];
+TECH['coach30i-brisk-walk']=[['Иди по свободной ровной поверхности в помещении или на улице. Для быстрой ходьбы держи темп, при котором ещё можешь говорить. В разминке и заминке следуй темпу занятия.']];
+TECH_EN['coach30i-brisk-walk']=[['Walk on a clear, level surface indoors or outdoors. For brisk walking, keep a pace at which you can still talk. Follow the session’s pace in the warm-up and cool-down.']];
+TECH_LV['coach30i-brisk-walk']=[['Ej pa brīvu, līdzenu virsmu telpās vai ārā. Ātrā gaitā saglabā tempu, kurā vēl vari runāt. Iesildoties un atsildoties ievēro nodarbības tempu.']];
+TECH['coach30i-rdl-bodyweight']=[['Встань на одну ногу и слегка согни опорное колено. Отводи таз назад, а свободную ногу поднимай назад. Вернись подконтрольно; повтори другой ногой.'],['Не разворачивай таз. Не округляй спину.'],'Если теряешь равновесие, сократи амплитуду. При боли остановись.'];
+TECH_EN['coach30i-rdl-bodyweight']=[['Stand on one leg with a soft knee. Hinge at the hip as the free leg reaches back. Return with control, then switch sides.'],['Do not twist your hips. Do not round your back.'],'Use a shorter range if balance is difficult. Stop if it hurts.'];
+TECH_LV['coach30i-rdl-bodyweight']=[['Stāvi uz vienas kājas, nedaudz saliecot celi. Virzi gurnus atpakaļ un cel brīvo kāju aiz sevis. Atgriezies kontrolēti un maini kāju.'],['Negrozi iegurni. Nenoapaļo muguru.'],'Ja grūti noturēt līdzsvaru, samazini kustības amplitūdu. Ja sāp, apstājies.'];
+
 // Правильные метки мест у прежних id (ролик показывает тренажёр, дорожку, EZ-гриф, гантели или резинку).
 Object.assign(META,{"mk-standing-calf-raise-machine":'g|',"mk-dumbbell-step-up-low":'gd|',"mk-ez-bar-skullcrusher":'g|p',"mk-incline-treadmill-walk":'g|',"mk-band-high-face-pull":'gd|'});
 // v1.2c (решения Эдуарда 14.11.2026): дома турника нет — подтягивания только зал/свой вес, австралийские — свой вес;

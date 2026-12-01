@@ -202,6 +202,9 @@ function movekitPlace() {
 // Enable only after the verified clip and its poster are present in private storage.
 const MOVEKIT_INCLINE_CLIP_READY=true;
 function movekitFile(id, place) {
+  if (id === 'coach30i-brisk-walk') return 'wlk-app-v3.mp4'; // Reviewed ordinary walk, not a treadmill.
+  if (id === 'coach30i-rdl-bodyweight') return 'single-legged-romanian-deadlifts.mp4';
+  if (id === 'coach30i-push-up-pause') return 'push-up.mp4'; // The card gives the exact pause separately.
   if (id === 'pu-incline-home') return MOVEKIT_INCLINE_CLIP_READY ? 'incline-push-up.mp4' : '';
   const pf = MOVEKIT_PLACE[id];
   const f = (pf && pf[place || movekitPlace()]) || MOVEKIT[id];

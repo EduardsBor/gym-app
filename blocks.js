@@ -72,7 +72,7 @@ let R2_ON=false;
 let R2_ACTIVE=['mass_nov_4_g_b36','mass_nov_4_b_nobar_b36','mass_nov_5_g_b35','mass_nov_6_g_b36','fit_nov_6_g_b36'];
 function r2On(id){return!!id&&R2_READY.includes(id)&&!R2_BLOCKED.includes(id)&&(R2_ON||R2_ACTIVE.includes(id))}
 function blockR2For(id){return r2On(id)?id+'_r2':id}
-function blockFilePath(id){return R2_OF[id]?('data/blocks/r2/'+id+'.json'):(typeof starterBaseId==='function'&&starterBaseId(id)!==id)?('data/blocks/shelf/'+id+'.json'):BLOCK_VARIANT_OF[id]?('data/blocks/variants/'+id+'.json'):('data/blocks/'+id+'.json')}
+function blockFilePath(id){return R2_OF[id]?('data/blocks/r2/'+id+'.json'):/^fit_gf_[bma]_[hg][234]_30i$/.test(id||'')?('data/blocks/coach30i/'+id+'.json'):(typeof starterBaseId==='function'&&starterBaseId(id)!==id)?('data/blocks/shelf/'+id+'.json'):BLOCK_VARIANT_OF[id]?('data/blocks/variants/'+id+'.json'):('data/blocks/'+id+'.json')}
 
 function fetchBlockFile(id){
   if(!/^[a-z0-9_]+$/.test(String(id||''))||typeof XMLHttpRequest==='undefined')return null;
@@ -219,6 +219,7 @@ function migrateBlockState(state){
     delete state.block;
     return state;
   }
+  const source=state.block;
   let n=state.block.next;
   if(typeof n!=='number'||!isFinite(n)||n<0)n=0;
   const dueOn=typeof state.block.dueOn==='string'?state.block.dueOn:undefined;
@@ -226,6 +227,7 @@ function migrateBlockState(state){
   const mode=typeof starterHomeMode==='function'?starterHomeMode(state.block.id,state.block.starterMode):0;
   state.block={id:state.block.id,next:n|0};
   if(mode)state.block.starterMode=mode;
+  if(source.id==='fit_gf_b_h4_30i'&&['light','full'].includes(source.coachWeek3))state.block.coachWeek3=source.coachWeek3;
   if(dueOn)state.block.dueOn=dueOn;
   if(isFinite(passAt)&&passAt>0)state.block.passAt=passAt;
   return state;
@@ -260,6 +262,7 @@ function repeatBlock(state){
   state.block.next=0;
   state.next=0;
   delete state.block.dueOn;
+  delete state.block.coachWeek3;
   state.block.passAt=Date.now();
 }
 
@@ -275,6 +278,7 @@ function goNextLevel(state,block){
 function itemFromBlock(it){
   const row={exId:resolveExId(it.exId),sets:+it.sets,min:+it.min,max:+it.max,rest:+it.rest};
   Object.assign(row,shelfCoaching(it));
+  if(it.unit==='cycles'&&coachDoseCycles({...it,doseUnit:'cycles'}))row.doseUnit='cycles';
   if(it.cardio){row.cardio=1;row.sets=1;row.rest=0;return row}  // cardio finish: min/max are minutes
   if(it.unit==='sec'||it.sec)row.sec=1;
   if(it.perSide===true)row.perSide=true;
@@ -428,7 +432,7 @@ function blockLimWuCd(wu,cd,a,swapMap,warn){
 }
 // D-236's home-with-bar and no-bar blocks share a warm/cool template. Keep the slot and approximate time,
 // not the hanging movement: light Y/T for scapular activation, or the existing d-template thoracic mobility.
-function blockIdNoBar(id){return /_b_nobar(?:_|$)/.test(id||'')}
+function blockIdNoBar(id){return /_b_nobar(?:_|$)/.test(id||'')||/^fit_gf_[bma]_h[234]_30i$/.test(id||'')}
 function blockNoBarWarmCool(wu,cd,a){
   const adapt=(obj,key,from,id,dose)=>{
     const rows=obj&&obj[key];if(!Array.isArray(rows)||!rows.some(x=>x&&from.includes(x.id)))return obj;
@@ -528,7 +532,7 @@ function attachWarmCool(shellDays,workout,dayIdx){
 }
 
 const DAY_RU={U1:'Верх тела A',U2:'Верх тела B',L1:'Низ тела A',L2:'Низ тела B',FA:'Всё тело A',FB:'Всё тело B',FC:'Всё тело C',PU:'Жимовая A',PL:'Тяговая A',LG:'Ноги A',PU2:'Жимовая B',PL2:'Тяговая B',LG2:'Ноги B'};
-function blockDayName(w){const t=DAY_RU[w.day_code]||('Тренировка '+w.n);return w.week?('Неделя '+w.week+' · '+t+(w.deload?' (разгрузка)':'')):t}
+function blockDayName(w){const t=w.coachDayLabel||DAY_RU[w.day_code]||('Тренировка '+w.n);return w.week?('Неделя '+w.week+' · '+t+(w.deload?' (разгрузка)':'')):t}
 // tech-fix-2.1: workout duration after limitation / equipment swaps and removals. est_min of the block is kept as the base;
 // the difference of the main items (same item time as dayMin: sets × (40 s + rest), cardio = max minutes) is added.
 // est0 = item minutes of the block workout as written; old saved plans without est0 → taken from the block file by the day number.

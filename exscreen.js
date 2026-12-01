@@ -79,7 +79,14 @@ function exInfo(e){const{A}=exDay();
   const rng=it.min==it.max?String(it.min):it.min+'–'+it.max,side=it.perSide===true?'на каждую сторону':exSide(e.id,'');
   // v160 (task 6): a hold added by hand / from an old plan has no it.sec — plank, towel-iso-curl are still seconds
   const sec=!c&&(!!it.sec||(typeof isSecEx==='function'&&isSecEx(e.id)));
-  return{rng,cap:c?'Минут':sec?(side?'Секунд '+side:'Секунд'):(side?'Повторов '+side:'Повторов'),rest:c?0:((typeof S!=='undefined'&&S.restOverride)||+it.rest||0),done,plan,noW:exNoW(e.id,it),unit:c?'min':sec?'sec':'reps'}}
+  return{rng,cap:c?'Минут':coachDoseCycles(it)?'Циклы':sec?(side?'Секунд '+side:'Секунд'):(side?'Повторов '+side:'Повторов'),rest:c?0:((typeof S!=='undefined'&&S.restOverride)||+it.rest||0),done,plan,noW:exNoW(e.id,it),unit:c?'min':sec?'sec':coachDoseCycles(it)?'cycles':'reps'}}
+ const authored=e.src==='w'&&e.r.coachRepDose;
+ if(authored){
+  const box=A&&A.warm;
+  const done=box?Math.min(authored.sets,(box.n&&box.n[e.i])||(box.c&&box.c[e.i]?authored.sets:0)):0;
+  return{rng:authored.min===authored.max?String(authored.min):authored.min+'–'+authored.max,
+   cap:'Повторов'+(authored.perSide?' на каждую сторону':''),rest:authored.rest,done,plan:authored.sets,noW:true,unit:'reps',dose:e.r.d};
+ }
  let ds=exDose(e.r.d);if((ds.unit==='reps'||!ds.val)&&e.r&&!e.r.included){const ds2=exDose([e.r.d,e.r.x,e.r.c].filter(Boolean).join(' '));if(ds2.unit!=='reps'&&ds2.val)ds={sets:ds.sets||ds2.sets,val:ds2.val,unit:ds2.unit}}
  const box=A&&(e.src==='w'?A.warm:A.cool),side=exSide(e.id,e.r.d);
  const done=box?((box.n&&box.n[e.i])||(box.c&&box.c[e.i]?ds.sets:0)):0;
@@ -89,7 +96,7 @@ function exRecW(e){if(e.src!=='m')return'';const it=e.it;if(exNoW(e.id,it))retur
  if(w==null&&typeof awSuggest==='function'&&!A){try{const s=awSuggest({exId:it.exId,ns:it.sets,min:it.min,max:it.max,sets:[]},null);if(s&&s.weight!=null)w=s.weight}catch(x){}}
  if(w==null){const l=lastSets(e.id,A&&A.id);if(l&&l.length)w=Math.max(...l.map(s=>+s.w||0))||null}
  return w!=null?`<span>Рекомендуемый вес</span>: <b>${esc(String(w))}</b> <span>кг</span>`:it.shelfEffort?'':'<span>Подбери вес, с которым последние 2 повтора даются тяжело</span>'}
-function exHistHTML(id){const out=[];const W=histWorkouts();for(let i=W.length-1;i>=0&&out.length<3;i--){const w=W[i];if(S.active&&w.id===S.active.id)continue;const it=(w.items||[]).find(x=>x.exId===id);const L=it?it.sets.filter(s=>s.done):[];if(!L.length)continue;
+function exHistHTML(id){const out=[];const W=histWorkouts();for(let i=W.length-1;i>=0&&out.length<3;i--){const w=W[i];if(S.active&&w.id===S.active.id)continue;const dose=EXS&&exList()[EXS.pos]?.it?.doseUnit;const it=(w.items||[]).find(x=>x.exId===id&&coachDoseCycles(x)===(dose==='cycles'));const L=it?it.sets.filter(s=>s.done):[];if(!L.length)continue;
   out.push(`<div class="li"><span class="mut" style="min-width:64px">${esc(new Date(w.start).toLocaleDateString(typeof LOC!=='undefined'?LOC:'ru'))}</span><span class="grow">${L.map(s=>esc((+s.w?s.w+' × ':'')+s.r)).join(' · ')}</span></div>`)}
  return out.length?out.join(''):'<p class="mut">Пока нет записей.</p>'}
 function exOpen(src,i){const L=exList();const pos=L.findIndex(e=>e.src===src&&e.i===i);if(pos<0)return;EXS={pos,src,i,id:L[pos].id,ret:uiSnap()};go('ex');
@@ -192,7 +199,7 @@ function exView(){exCancelAdvance();exStop();const L=exList();if(!EXS||!L.length
  const canShowFinish=A&&EXS.pos===EXS.last&&A.items.some(x=>x.sets.some(s=>s.done));
  const finishHTML=canShowFinish?'<button class="full" id="exfinish" style="margin:4px 0 8px">К завершению тренировки</button>':'';
  const draft=exDraft(e);
- const nx=A&&it?(it.sets.find(s=>!s.done)||it.sets[it.sets.length-1]||{}):(()=>{const l=e.src==='m'?lastSets(id):null;return l?l[0]:{w:'',r:it?it.max:''}})();
+ const nx=A&&it?(it.sets.find(s=>!s.done)||it.sets[it.sets.length-1]||{}):(()=>{const l=e.src==='m'?lastSets(id,null,it?.doseUnit):null;return l?l[0]:{w:'',r:it?it.max:''}})();
  $('#title').textContent='Упражнение';
  app.innerHTML=`<div class="exhead row"><button class="sm" id="exback" aria-label="Назад">←</button><b class="grow">${(()=>{const sec=L.filter(x=>x.src===e.src);return(sec.indexOf(e)+1)+'/'+sec.length})()} <span>${esc(grp)}</span></b>${A?'':'<button class="pri sm exgo" id="exgo" aria-label="Начать тренировку">Начать тренировку</button>'}</div>
  <div class="exvid" id="exv">${id&&typeof animMedia==='function'?animMedia(id)||'<div class="exnov mut">Видео пока нет</div>':'<div class="exnov mut">Видео пока нет</div>'}</div>
@@ -201,7 +208,7 @@ function exView(){exCancelAdvance();exStop();const L=exList();if(!EXS||!L.length
  ${e.src==='m'&&(it?.shelfAssist||it?.shelfNote)?`<p class="mut">${esc(catalogT(it.shelfAssist?SHELF_PULL_HELP:it.shelfNote))}</p>`:''}${e.src==='m'?(()=>{const r=exRecW(e);return r?`<div class="mut exrec"><span>${r}</span><button class="linkb" id="exrwi" aria-label="Как считается вес">ⓘ</button></div>`:''})():(()=>{const dose=String(inf.dose||'').trim(),x=e.r&&e.r.x?String(e.r.x).trim():'',cap=e.r&&e.r.c?String(e.r.c).trim():'',doseOk=!!(dose&&!/^[·•.,;:\-–—\s]+$/.test(dose));const rec=doseOk||x?`<div class="mut exrec">${doseOk?`<span>${esc(dose)}</span>`:''}${doseOk&&x?' · ':''}${x?`<span>${esc(x)}</span>`:''}</div>`:'';return rec+(cap?`<p class="mut excap">${esc(cap)}</p>`:'')})()}
  <div class="excircs"><div class="excirc" id="exhc"><b id="${holdSec?'exht':'exrng'}">${holdSec?exHoldClock(holdSec):esc(inf.rng)}</b><span>${esc(holdSec?(exHoldPaired(e)?inf.cap:inf.unit==='sec'?'Секунд':'Минут'):inf.cap)}</span></div><div class="exrestw"><button class="excirc" id="exrest" ${inf.rest?'':'disabled'}><b id="exrt">${inf.rest?exClock(inf.rest):'—'}</b><span>Отдых</span></button></div><div class="excirc ${inf.plan&&inf.done>=inf.plan?'exdone':''}" id="exsets"><b>${inf.done}/${inf.plan}</b><span>Подходов выполнено</span></div></div>
  <div class="exadvance" id="exadvance" hidden><span id="exadvance-label" role="status" aria-atomic="true"></span><b id="exadvance-count" aria-hidden="true">3</b></div>
- ${holdOn?`<button class="pri exadd" id="exhold" aria-label="Пуск">Пуск</button>`:''}${e.src==='m'?`<button class="${holdOn?'full':'pri'} exadd" id="exadd" ${it?.perSide===true?`aria-label="Записать обе стороны">Записать обе стороны</button>`:`aria-label="Записать подход">Записать подход</button>`}${finishHTML}<div class="exlog row">${inf.noW?'':`<label class="grow">Килограммы<input id="exw" type="number" inputmode="decimal" step="0.5" value="${esc(draft.w??nx.w??'')}"></label>`}<label class="grow">${inf.unit==='min'?'Минуты':inf.unit==='sec'?'Секунды':'Повторы'}<input id="exr" type="number" inputmode="numeric" value="${esc(draft.r??nx.r??'')}"></label></div>
+ ${holdOn?`<button class="pri exadd" id="exhold" aria-label="Пуск">Пуск</button>`:''}${e.src==='m'?`<button class="${holdOn?'full':'pri'} exadd" id="exadd" ${it?.perSide===true?`aria-label="Записать обе стороны">Записать обе стороны</button>`:`aria-label="Записать подход">Записать подход</button>`}${finishHTML}<div class="exlog row">${inf.noW?'':`<label class="grow">Килограммы<input id="exw" type="number" inputmode="decimal" step="0.5" value="${esc(draft.w??nx.w??'')}"></label>`}<label class="grow">${inf.unit==='min'?'Минуты':inf.unit==='sec'?'Секунды':inf.unit==='cycles'?'Циклы':'Повторы'}<input id="exr" type="number" inputmode="numeric" value="${esc(draft.r??nx.r??'')}"></label></div>
  <button class="linkb" id="excm">${draft.cm?'✎ '+esc(draft.cm):'Добавить комментарий к подходу'}</button>`:`<button class="${holdOn?'full':'pri'} full" id="exadd" style="margin-top:12px"><span>Подход выполнен</span></button>${finishHTML}`}
  ${e.src==='m'&&A&&it.sets.some(s=>s.done)?`<h3 style="margin-top:14px">Сегодня</h3>${it.sets.filter(s=>s.done).map((s,k)=>`<div class="li"><span class="mut">${k+1}</span><span class="grow">${esc((+s.w?s.w+' кг × ':'')+s.r)}</span>${s.cm?`<span class="mut">${esc(s.cm)}</span>`:''}</div>`).join('')}`:''}
  ${id?`<h3 style="margin-top:14px">История</h3>${exHistHTML(id)}`:''}

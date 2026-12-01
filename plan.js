@@ -239,11 +239,29 @@ function planFromTemplate(a) {
   const out = days.map(d => ({ name: d.name, items: d._build.map(it => it.sec ? { exId: it.exId, sets: it.sets, min: it.min, max: it.max, rest: it.rest, sec: 1 } : { exId: it.exId, sets: it.sets, min: it.min, max: it.max, rest: it.rest }), wu: d.wu, cd: d.cd, est: d.est }));
   return { days: out, advice: glance.advice, timeLabel: glance.label, shorter: glance.shorter, swaps: [...new Set(swaps)] };
 }
+// Exact authored ranges and notes; old blocks only have a single minute value.
+function phaseCardioDose(cardio) {
+  const {min,max}=cardio;
+  const range=Number.isInteger(min)&&Number.isInteger(max)&&min>0&&max>min?min+'–'+max:min;
+  return range+' мин';
+}
 function wuRows(wu) {
   const rows = [];
-  if (wu.cardio) rows.push({ id: wu.cardio.id, n: exBy(wu.cardio.id).name, d: wu.cardio.min + ' мин', x: wu.cardio.note || '' });
-  (wu.mob || []).forEach(m => rows.push({ id: m.id, n: exBy(m.id).name, d: m.dose, x: '' }));
+  if (wu.cardio) rows.push({ id: wu.cardio.id, n: wu.cardio.coachLabel || exBy(wu.cardio.id).name, d: phaseCardioDose(wu.cardio), x: wu.cardio.note || '' });
+  (wu.mob || []).forEach(m => rows.push({ id: m.id, n: exBy(m.id).name, d: m.dose, x: typeof m.note==='string'?m.note:'' }));
   (wu.ramp || []).forEach(r => {
+    if(typeof r.coachTextDose==='string'&&r.coachTextDose.trim()){
+      rows.push({id:r.exId,n:'Подводящий подход: '+exBy(r.exId).name,d:r.coachTextDose,x:r.coachNote||''});
+      return;
+    }
+    const d=r.coachDose;
+    if(d&&[d.sets,d.min,d.max,d.rest].every(Number.isInteger)&&d.sets>0&&d.min>0&&d.max>=d.min&&d.rest>=0){
+      const rng=d.min===d.max?String(d.min):d.min+'–'+d.max;
+      rows.push({id:r.exId,n:'Подводящий подход: '+exBy(r.exId).name,
+        d:d.sets+'×'+rng+(d.perSide?' · '+catalogT('на каждую сторону'):''),
+        x:r.coachNote||'',coachRepDose:d});
+      return;
+    }
     const working=r.requiresWorkingWeight&&typeof S!=='undefined'&&S.active?.items?.[0]?.exId===r.exId?+S.active.items[0].sets?.[0]?.w:0;
     const percent=r.pct!=null&&(!r.requiresWorkingWeight||working>0);
     rows.push({id:r.exId,n:'Подводящий подход: '+exBy(r.exId).name,d:(percent?r.pct+'%':'Лёгкий подход')+' × '+r.reps,
@@ -258,9 +276,9 @@ function cdRows(cd) {
   const CAP_H = 'Ходьба на месте или по комнате в лёгком темпе, дыхание спокойное';
   if(cd.shelfEasy){
     rows.push({id:cd.cardio?.id||'',n:pl==='g'?'Лёгкое кардио':'Лёгкая ходьба',
-      d:cd.cardio?cd.cardio.min+' мин':'',x:cd.note||cd.cardio?.note||'',included:!cd.cardio});
+      d:cd.cardio?phaseCardioDose(cd.cardio):'',x:cd.note||cd.cardio?.note||'',included:!cd.cardio});
   } else if (cd.cardio) {
-    const d = cd.cardio.min + ' мин', x = cd.cardio.note || '';
+    const d = phaseCardioDose(cd.cardio), x = cd.cardio.note || '';
     // D-264: gym spin-bike cooldown → same «Лёгкое кардио» row as D-261 (clip, caption, duration kept).
     // Home walk-brisk in cooldown only → «Лёгкая ходьба»; the cardio-block name stays «Быстрая ходьба».
     if (pl === 'g' && cd.cardio.id === 'mk-indoor-cycling-spin')
@@ -268,18 +286,18 @@ function cdRows(cd) {
     else if (pl !== 'g' && cd.cardio.id === 'walk-brisk')
       rows.push({ id: 'walk-brisk', n: 'Лёгкая ходьба', d, x, c: CAP_H });
     else
-      rows.push({ id: cd.cardio.id, n: exBy(cd.cardio.id).name, d, x });
+      rows.push({ id: cd.cardio.id, n: cd.cardio.coachLabel || exBy(cd.cardio.id).name, d, x });
   } else if (cd.note) {
     // D-261 / D-264: gym — incline-treadmill-walk + caption; home — no clip, easy walk on the spot.
     rows.push(pl === 'g'
       ? { id: 'mk-incline-treadmill-walk', n: 'Лёгкое кардио', d: '', x: cd.note, c: CAP_G }
       : { id: '', n: 'Лёгкая ходьба', d: '', x: cd.note, c: CAP_H });
   }
-  (cd.stretch || []).forEach(m => rows.push({ id: m.id, n: exBy(m.id).name, d: m.dose, x: '' }));
+  (cd.stretch || []).forEach(m => rows.push({ id: m.id, n: exBy(m.id).name, d: m.dose, x: typeof m.note==='string'?m.note:'' }));
   return rows;
 }
 function rowsHTML(rows, chk, attr) {
-  return rows.map((it, i) => `<div class="li wu exo${chk ? ' wu-checkrow' : ''}${chk && chk[i] ? ' done' : ''}" data-exo="${attr === 'cd' ? 'c' : 'w'},${i}">${it.id && typeof animShot === 'function' ? animShot(it.id) : ''}<div class="grow"><div><span>${esc(it.n)}</span></div>${typeof exShort === 'function' && exShort(it.d) !== it.d && it.d ? `<div class="mut" style="font-size:12px">${esc(it.d)}</div>` : ''}${it.x ? `<div class="mut" style="font-size:12px">${esc(it.x)}</div>` : ''}${it.c ? `<div class="mut" style="font-size:12px">${esc(it.c)}</div>` : ''}</div>${it.id ? techBtn(it.id) : ''}<span class="mut${chk ? ' wu-dose' : ''}"${chk ? '' : ' style="white-space:nowrap"'}>${esc(typeof exShort === 'function' ? exShort(it.d) : it.d)}</span>${chk ? warmCoolCheck(attr, i, chk[i]) : ''}</div>`).join('');
+  return rows.map((it, i) => `<div class="li wu exo${chk ? ' wu-checkrow' : ''}${chk && chk[i] ? ' done' : ''}" data-exo="${attr === 'cd' ? 'c' : 'w'},${i}">${it.id && typeof animShot === 'function' ? animShot(it.id) : ''}<div class="grow"><div><span>${esc(it.n)}</span></div>${!it.coachRepDose && typeof exShort === 'function' && exShort(it.d) !== it.d && it.d ? `<div class="mut" style="font-size:12px">${esc(it.d)}</div>` : ''}${it.x ? `<div class="mut" style="font-size:12px">${esc(it.x)}</div>` : ''}${it.c ? `<div class="mut" style="font-size:12px">${esc(it.c)}</div>` : ''}</div>${it.id ? techBtn(it.id) : ''}<span class="mut${chk ? ' wu-dose' : ''}"${chk ? '' : ' style="white-space:nowrap"'}>${esc(!it.coachRepDose && typeof exShort === 'function' ? exShort(it.d) : it.d)}</span>${chk ? warmCoolCheck(attr, i, chk[i]) : ''}</div>`).join('');
 }
 function wuHTML(wu, chk) {
   const rows = wuRows(wu), n = chk ? warmDoneCount(chk,rows.length) : 0, all = chk && n === rows.length;

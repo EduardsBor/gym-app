@@ -1695,3 +1695,37 @@ test('shelf paired side plank only logs after the second timed hold', {skip}, as
   assert.equal(r.front.length,1);
   assert.deepEqual(r.saved,[['bpl',true,[40]],['mk-front-plank',false,r.front]]);
 });
+
+test('Coach 30i release: all 18 actual editions open and apply through ordinary questionnaire', {skip}, async()=>{
+ const st=oldState('ru',[]);
+ const result=await inChrome(st,'ru',{},`
+  const q=(s)=>document.querySelector(s);
+  function choose(k,v){
+   const el=q('#qf-'+k); if(!el||![...el.options].some(o=>o.value===String(v)))throw Error(k+' '+v);
+   el.value=v;el.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  const history=JSON.stringify(S.workouts);
+  R.routes=[];
+  for(const [j,lvl] of ['nov','mid','adv'].entries())for(const place of ['b','g'])for(const days of [2,3,4]){
+   go('catalog');q('#toq').click();choose('goal','fit');choose('level',lvl);choose('place',place);choose('days',days);
+   if(q('#qf-bar'))choose('bar','0');
+   const old=JSON.stringify(S.program);
+   q('#qgo').click();
+   if(!q('#coach30i-kit-confirm'))throw Error('Missing Coach preview: '+lvl+' '+place+' '+days);
+   const id='fit_gf_'+'bma'[j]+'_'+(place==='b'?'h':'g')+days+'_30i';
+   if(PV.gen.blockId!==id||PV.gen.days.length!==(days===2?32:36))throw Error('Wrong candidate '+id);
+   if(JSON.stringify(S.program)!==old||!q('#pstart').disabled)throw Error('Preview changed old plan: '+id);
+   q('#coach30i-kit-confirm').click();q('#pstart').click();
+   if(S.block.id!==id||JSON.stringify(S.workouts)!==history)throw Error('Assignment or history '+id);
+   q('#start').click();
+   if(!S.active||S.active.blk!==id||!S.active.warm||!S.active.cool||!S.active.items.length)throw Error('Start '+id);
+   S.active=null;save();
+   const persisted=JSON.parse(localStorage.getItem('gym'));
+   if(persisted.block.id!==id||persisted.program[0].items[0].exId!==S.program[0].items[0].exId)throw Error('Saved '+id);
+   R.routes.push([id,persisted.program.length]);
+  }
+ `,'',true,390);
+ assert.deepEqual(result.errors,[]);
+ assert.equal(result.routes.length,18);
+ assert.equal(result.routes.reduce((sum,[,n])=>sum+n,0),624);
+});

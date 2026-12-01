@@ -2,7 +2,7 @@
 
 // Independent release expectation; do not read the production value here.
 // Update this one fixture with the next service-worker cache bump.
-const expectedCacheName = 'moyzal-v175-shelf';
+const expectedCacheName = 'moyzal-v177-coach30i';
 const expectedCacheDeclaration = new RegExp(`^var SW_CACHE='${expectedCacheName}';\\s*$`);
 
 module.exports = { expectedCacheDeclaration, expectedCacheName };
