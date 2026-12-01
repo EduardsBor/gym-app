@@ -483,7 +483,7 @@ test('Questionnaire: all filters fit at 320–390 px in RU/LV/EN and retain answ
       await until(()=>qs('#title').textContent===${JSON.stringify(heading)});
       R.heading=qs('#title').textContent;R.filters=qs('#qfilters-title').textContent;R.optional=qs('#qf-optional').textContent;
       R.gym=selected('place');R.before=values();R.gymLayout=layout();R.gymBar=!!qs('#qf-bar');R.empty=qs('#qfs-lim').textContent;
-      R.duration=[Q.lenLabel,qs('#qlen span').textContent];
+      R.duration=[!!qs('#qlen'),qs('#coach-planned-duration')?.textContent];
       change('goal','str');change('place','b');change('level','adv');change('days','2');change('sex','f');change('bar','1');change('acc','glutes');
       await until(()=>selected('goal')===${JSON.stringify(homeStrength)}&&selected('acc')===${JSON.stringify(glutes)});
       R.homeStrength=selected('goal');R.glutes=selected('acc');R.focus=document.activeElement.id;
@@ -521,11 +521,10 @@ test('Questionnaire: all filters fit at 320–390 px in RU/LV/EN and retain answ
     assert.equal(r.open,true,context);assert.equal(r.multiAccessible,true,context);
     assert.deepEqual(r.toggle,[false,true],context);assert.equal(r.restoredBar,'1',context);
     assert.equal(r.limits,limits,context);assert.equal(r.backLimits,limits,context);assert.equal(r.fromSaved,limits,context);
-    assert.notEqual(r.duration[0],r.homeDuration[0],context);
-    for(const [,shown] of [r.duration,r.homeDuration]){
-      assert.match(shown,/\d+.*\(/,context);
-      if(lang!=='ru')assert.doesNotMatch(shown,/[А-Яа-яЁё]/,context);
-    }
+    const exactDuration={ru:'Время покажем для выбранной программы.',en:'We’ll show the duration for the matched program.',lv:'Ilgumu parādīsim atlasītajai programmai.'};
+    assert.deepEqual(r.duration,[false,exactDuration[lang]],context);
+    assert.match(r.homeDuration[1],/\d+.*\(/,context);
+    if(lang!=='ru')assert.doesNotMatch(r.homeDuration[1],/[А-Яа-яЁё]/,context);
     assert.deepEqual(r.preview,['preview','str','b','adv',2,'1','f','glutes',['s','k'],null,null],context);
     assert.deepEqual(r.afterBack,['quiz','str','b','adv','2','f','glutes','1',true,true,false,'71.3','35'],context);
     assert.equal(r.back,back,context);assert.equal(r.view,'catalog',context);assert.equal(r.program,false,context);
@@ -1764,4 +1763,131 @@ test('Coach Strength: normal mobile questionnaire applies all 18 with equipment 
  assert.deepEqual(result.errors,[]);
  assert.equal(result.routes.length,18);
  assert.equal(result.routes.reduce((sum,[,n])=>sum+n,0),624);
+});
+
+test('Mass v179: equipped Home needs both confirmations, reopens pinned, and runs advanced groups in exact workbook order', {skip}, async()=>{
+ const st=oldState('ru',[]);
+ const r=await inChrome(st,'ru',{},`
+  const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+  const ready=async s=>{if(!await until(()=>q(s)))throw Error('Not ready '+s)};
+  const select=(name,value)=>{const el=q('#qf-'+name);if(!el)throw Error('Missing field '+name);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}))};
+  const source=()=>JSON.stringify([S.block,S.program,S.prof,S.workouts,S.next]);
+  if(!sessionStorage.getItem('coach-mass-reload')){
+   const old=source();
+   go('catalog');click('#toq');select('goal','mass');select('place','b');select('level','adv');select('days','2');
+   select('massHomeKit','equipped');click('#qgo');await until(()=>!q('#coach30i-status').hidden);
+   const none=[view,source()===old,!q('#pstart')];
+   click('#qf-massDumbbells');click('#qgo');await until(()=>!q('#coach30i-status').hidden);
+   const one=[view,source()===old,!q('#pstart')];
+   click('#qf-massBench');click('#qgo');await ready('#pstart');
+   const p=q('#pstart'),first=q('[data-di="0"]');
+   const preview=[view,PV.gen.blockId,PV.gen.days.length,p.disabled,!!(p.compareDocumentPosition(first)&Node.DOCUMENT_POSITION_FOLLOWING),source()===old,q('[data-coach-pair-order]').textContent.includes('→')];
+   click('#coach30i-kit-confirm');window.confirm=()=>false;click('#pstart');
+   const canceled=[view,source()===old];
+   window.confirm=()=>true;click('#pstart');
+   const applied=[S.block.id,S.eqActive,S.prof.place,!S.active,S.workouts.length,S.limSeen===1];
+   sessionStorage.setItem('coach-mass-prefix',JSON.stringify({none,one,preview,canceled,applied}));sessionStorage.setItem('coach-mass-reload','1');
+   location.reload();await new Promise(()=>{});
+  }
+  await ready('#start');Object.assign(R,JSON.parse(sessionStorage.getItem('coach-mass-prefix')));
+  const id=S.block.id,history=JSON.stringify(S.workouts),raw=getBlock(id).workouts[0],expected=raw.coachPairs.flat();
+  eqSetActive('body');go('today');const before=source();
+  R.mismatch=[q('#start').disabled,!!q('#coach-mass-equipment-warning')];
+  click('[data-i="0"]');click('[data-exo="m,0"] .grow');click('#exgo');
+  R.detailBlocked=[!S.active,source()===before];
+  go('today');click('#coach-mass-equipment-switch');S.restOverride=15;click('#start');
+  R.started=[S.active.eqProfile,!!q('#coach-pair-ready'),!q('[data-done]:not([disabled])'),!q('[data-ws],[data-rm],[data-add],[data-del],[data-awlad],#awdl')];
+  const A=S.active;
+  R.phases=['w','c'].map(src=>{const e=exList().find(e=>e.src===src);return [exInfo(e).unit,exInfo(e).rest,exHoldSec(e)]});
+  const observed=[],unmet=[],prep=[];
+  for(const name of expected){
+   if(q('#coach-pair-ready')){prep.push([...q('#coach-pair-panel').querySelectorAll('[data-strength-lead-in]')].length);click('#coach-pair-ready')}
+   const e=q('[data-done]:not([disabled])');if(!e)throw Error('No working row '+name);
+   const [i,k]=e.dataset.done.split(',').map(Number),it=A.items[i];observed.push(it.exId);
+   if(it.exId!==name)unmet.push('order');
+   if(observed.length===8){click('#coach-pair-next');if(view!=='ex'||EXS.i!==i||q('#exadd').disabled)unmet.push('detail');click('#exadd');click('#exback');await ready('[data-done]')}
+   else e.click();
+   if(!it.sets[k].done||Math.abs((S.tEnd-Date.now())/1000-it.rest)>1)unmet.push('work/rest');
+  }
+  R.pairs=[observed,expected,prep,unmet,coachPairNext(A),q('[data-done]:not([disabled])')===null];
+  click('#fin2');const w=S.workouts.at(-1);
+  R.finished=[S.block.next,JSON.stringify(S.workouts.slice(0,-1))===history,w.items.map(it=>it.sets.length),raw.items.map(it=>it.sets),!w.coachPairs,!w.coachPairReady,!w.coachPairIncomplete];
+ `,'',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.deepEqual(r.none,['quiz',true,true]);assert.deepEqual(r.one,['quiz',true,true]);
+ assert.deepEqual(r.preview,['preview','mass_coach_a_h2_v1',32,true,true,true,true]);
+ assert.deepEqual(r.canceled,['preview',true]);assert.deepEqual(r.applied,['mass_coach_a_h2_v1','home','d',true,1,true]);
+ assert.deepEqual(r.mismatch,[true,true]);assert.deepEqual(r.detailBlocked,[true,true]);
+ assert.deepEqual(r.started,['home',true,true,true]);assert.deepEqual(r.phases,[['reps',20,0],['reps',15,0]]);
+ assert.deepEqual(r.pairs[0],r.pairs[1]);assert.deepEqual(r.pairs.slice(2),[[1,2,1],[],null,true]);
+ assert.deepEqual(r.finished.slice(0,2),[1,true]);assert.deepEqual(r.finished[2],r.finished[3]);assert.deepEqual(r.finished.slice(4),[true,true,true]);
+});
+
+test('Mass v179: gym authored deload ignores historical weight/reps and partial paired save does not advance', {skip}, async()=>{
+ const r=await inChrome(oldState('lv',[]),'lv',{},`
+  const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+  const select=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+  go('catalog');click('#toq');select('goal','mass');select('place','g');select('level','nov');select('days','3');click('#qgo');
+  if(!await until(()=>q('#pstart')))throw Error('Gym preview missing');
+  R.gym=[PV.gen.blockId,PV.gen.days.length];
+  click('#coach30i-kit-confirm');click('#pstart');
+  const i=S.program.findIndex(d=>d.deload),d=S.program[i],first=d.items[0];
+  S.workouts[0].items=[{exId:first.exId,sets:[{w:100,r:99,done:true}]}];
+  S.autoW=true;click('[data-i="'+i+'"]');click('#start');
+  const A=S.active;R.deload=[A.dl,A.items.every((it,j)=>it.sets.length===d.items[j].sets&&it.rest===d.items[j].rest&&it.sets.every(x=>x.w===''&&x.r===d.items[j].max)),!!q('#awdl'),q('.card [data-exo="m,0"]').parentElement.textContent.includes('4–5')];
+  click('#cancel');
+  go('catalog');click('#toq');select('goal','mass');select('place','b');select('level','adv');select('days','2');select('massHomeKit','equipped');
+  click('#qf-massDumbbells');click('#qf-massBench');click('#qgo');if(!await until(()=>q('#pstart')))throw Error('Home preview missing');
+  click('#coach30i-kit-confirm');click('#pstart');
+  S.prof.lim=['k'];const strictBefore=JSON.stringify([S.program,S.workouts,S.block]);
+  click('#start');R.conflictStart=[!S.active,!!q('.toast'),JSON.stringify([S.program,S.workouts,S.block])===strictBefore];
+  S.prof.lim=[];click('#start');click('#coach-pair-ready');click('[data-done]:not([disabled])');
+  S.prof.lim=['k'];go('today');
+  R.conflictActive=[!q('[data-done]:not([disabled])'),!!q('#coach-pair-panel [role="status"]'),S.active.items[0].sets.filter(s=>s.done).length,!!q('#fin2')&&!q('#fin2').disabled];
+  const pgb=JSON.stringify(S.pg),before=S.block.next;
+  window.confirm=()=>false;click('#fin2');R.keep=[!!S.active,S.workouts.length];
+  window.confirm=()=>true;click('#fin2');
+  const last=S.workouts.at(-1);await wait(20);
+  R.partial=[!S.active,last.coachPairIncomplete,last.items.length,last.items[0].sets.length,S.block.next===before,JSON.stringify(S.pg)===pgb,!last.coachPairs,!last.coachPairReady,
+    q('[data-w="'+last.id+'"]').textContent.includes('Nepabeigts treniņš')];
+ `,'',true,390);
+ assert.deepEqual(r.errors,[]);
+ assert.deepEqual(r.gym,['mass_coach_n_g3_v1',36]);
+ assert.deepEqual(r.deload,['block',true,false,true]);
+ assert.deepEqual(r.conflictStart,[true,true,true]);assert.deepEqual(r.conflictActive,[true,true,1,true]);
+ assert.deepEqual(r.keep,[true,1]);
+ assert.deepEqual(r.partial,[true,true,1,1,true,true,true,true,true]);
+});
+
+test('Mass v179: reopening an active advanced pair keeps its exact next set and no duplicate history', {skip}, async()=>{
+ const r=await inChrome(oldState('en',[]),'en',{},`
+  const q=s=>document.querySelector(s),click=s=>{const e=q(s);if(!e)throw Error('Missing '+s);e.click()};
+  const sel=(name,value)=>{const e=q('#qf-'+name);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+  const goReady=async s=>{if(!await until(()=>q(s)))throw Error('Not ready '+s)};
+  if(!sessionStorage.getItem('coach-pair-cold')){
+   go('catalog');click('#toq');sel('goal','mass');sel('place','b');sel('level','adv');sel('days','2');sel('massHomeKit','equipped');
+   click('#qf-massDumbbells');click('#qf-massBench');click('#qgo');await goReady('#pstart');
+   click('#coach30i-kit-confirm');click('#pstart');click('#start');click('#coach-pair-ready');
+   const write=Storage.prototype.setItem;
+   try{
+    Storage.prototype.setItem=function(k,v){if(k==='gym')throw Error('cannot save');return write.call(this,k,v)};
+    click('[data-done]:not([disabled])');
+   }finally{Storage.prototype.setItem=write}
+   const failed=[coachPairNext(S.active).i,coachPairNext(S.active).k,S.active.items[0].sets[0].done,!!S.tEnd];
+   click('[data-done]:not([disabled])');
+   const A=S.active;
+   sessionStorage.setItem('coach-pair-prefix',JSON.stringify({failed,id:A.id,workouts:S.workouts.length,expect:coachPairNext(A)}));sessionStorage.setItem('coach-pair-cold','1');
+   location.reload();await new Promise(()=>{});
+  }
+  await goReady('#coach-pair-next');const A=S.active, prior=JSON.parse(sessionStorage.getItem('coach-pair-prefix'));
+  R.failed=prior.failed;
+  R.resumed=[A.id===prior.id,S.workouts.length===prior.workouts,JSON.stringify(coachPairNext(A))===JSON.stringify(prior.expect),
+   A.coachPairReady[0],A.items[0].sets.filter(s=>s.done).length,q('#coach-pair-next').dataset.coachI];
+  click('[data-done]:not([disabled])');
+  R.progress=[A.items[1].sets.filter(s=>s.done).length,A.items[0].sets.filter(s=>s.done).length,S.workouts.length===prior.workouts,coachPairNext(A).i];
+ `,'',true,320);
+ assert.deepEqual(r.errors,[]);
+ assert.deepEqual(r.failed,[0,0,false,false]);
+ assert.deepEqual(r.resumed,[true,true,true,true,1,'1']);
+ assert.deepEqual(r.progress,[1,1,true,0]);
 });

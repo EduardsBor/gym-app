@@ -59,5 +59,5 @@ test('Strength route does not change Fit or opt existing bar-equipped paths into
  assert.equal(b.run("coachExactRoute({goal:'fit',level:'nov',place:'b',days:2,bar:'0'})"),'fit_gf_b_h2_30i');
  assert.equal(b.run("coachExactRoute({goal:'str',level:'nov',place:'b',days:2,bar:'1'})"),null);
  assert.equal(b.run("coachExactRoute({goal:'str',level:'nov',place:'g',days:5,bar:'0'})"),null);
- assert.equal(b.run("coachExactRoute({goal:'mass',level:'nov',place:'g',days:2,bar:'0'})"),null);
+ assert.equal(b.run("coachExactRoute({goal:'mass',level:'nov',place:'g',days:2,bar:'0'})"),'mass_coach_n_g2_v1');
 });

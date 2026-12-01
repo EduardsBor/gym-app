@@ -229,6 +229,8 @@ function starterHomeContext(id,mode,a){
 }
 function starterSessionContext(A,a){
  a=a||S.prof;
+ const massId=A?A.blk:S.block?.id;
+ if(coachMassId(massId)){const place=coachMassHomeId(massId)?'d':'g';return {...a,place,places:place,coachMass:true}}
  if(A)return starterHomeContext(A.blk,A.starterMode,a);
  const b=S.block;return b?starterHomeContext(b.id,b.starterMode,a):a;
 }
@@ -257,9 +259,10 @@ function shelfAssistOptions(it,a){return it?.shelfAssist&&it.exId==='assisted-pu
 function shelfAssistDose(it,id){return it.shelfAssist&&it.exId==='assisted-pullup'&&id==='lat'?{min:8,max:12}:{min:it.min,max:it.max}}
 function shelfSwapPlan(it,id){const dose=shelfAssistDose(it,id);it.exId=id;it.min=dose.min;it.max=dose.max;delete it.shelfAssist;delete it.shelfNote;delete it.shelfEffort;delete it.doseUnit;delete it.coachLeadIn}
 function starterSwapAvailable(cur,a,it){return !!(altCands(cur,a).length||starterSwapOptions(cur,a).length||shelfAssistOptions(it,a).length)}
-function starterSwapModal(cur,a,cb,it){return swapModal(cur,a,cb,a&&a.starterMode?blockLimAvail(a):undefined,[...shelfAssistOptions(it,a),...starterSwapOptions(cur,a)])}
+function starterSwapModal(cur,a,cb,it){return swapModal(cur,a,cb,a?.coachMass?(id=>eqAvail(id,a.place)&&blockLimOk(id,a)):a&&a.starterMode?blockLimAvail(a):undefined,[...shelfAssistOptions(it,a),...starterSwapOptions(cur,a)])}
 function starterReplacementOk(A,id){
  const ctx=starterSessionContext(A);
+ if(coachMassId(A?.blk)&&(!eqAvail(id,coachMassHomeId(A.blk)?'d':'g')||!(typeof blockLimOk!=='function'||blockLimOk(id,ctx))))return false;
  if(id===STARTER_EASY_PUSH.id&&!starterEasyPushScope(ctx))return false;
  return !ctx||!ctx.starterMode||(blockLimAvail(ctx)(id)&&blockLimOk(id,ctx));
 }
@@ -355,6 +358,7 @@ function questionnaireSeed(){
  return {goal:pick('goal',S.goal||'mass'),sex:pick('sex','m'),level:pick('level','mid'),
   days:pick('days',S.days||3),len:pick('len',60),place:place==='d'?'b':place,bar:pick('bar','0'),acc:pick('acc','none'),
   prio:Array.isArray(p.prio)?p.prio.slice():[],lim:Array.isArray(p.lim)?p.lim.slice():[],
+  ...(coachMassHomeId(S.block?.id)&&p.place==='d'?{massHomeKit:'equipped'}:{}),
   ...(p.variant?{variant:p.variant}:{}),...(typeof quizDaysAsked==='function'?quizDaysAsked():{})};
 }
 function openQuestionnaire(from,field){
@@ -408,7 +412,18 @@ function coach30iId(id){return /^fit_gf_[bma]_[hg][234]_30i$/.test(id||'')}
 const COACH_STRENGTH_LEVEL=Object.freeze({nov:'n',mid:'m',adv:'a'});
 const COACH_STRENGTH_RELEASE=Object.freeze(Object.values(COACH_STRENGTH_LEVEL).flatMap(l=>['h','g'].flatMap(p=>[2,3,4].map(n=>'str_coach_'+l+'_'+p+n+'_v1'))));
 function coachStrengthId(id){return /^str_coach_[nma]_[hg][234]_v1$/.test(id||'')}
-function coachExactId(id){return coach30iId(id)||coachStrengthId(id)}
+const COACH_MASS_RELEASE=Object.freeze(Object.values(COACH_STRENGTH_LEVEL).flatMap(l=>['h','g'].flatMap(p=>[2,3,4].map(n=>'mass_coach_'+l+'_'+p+n+'_v1'))));
+function coachMassId(id){return /^mass_coach_[nma]_[hg][234]_v1$/.test(id||'')}
+function coachMassHomeId(id){return coachMassId(id)&&id.includes('_h')}
+function coachExactId(id){return coach30iId(id)||coachStrengthId(id)||coachMassId(id)}
+function coachMassHomeChoice(q){return q?.goal==='mass'&&q.place==='b'&&String(q.bar??'0')==='0'&&[2,3,4].includes(+q.days)&&typeof blocksEnabled==='function'&&blocksEnabled()}
+function coachMassRoute(q){
+ if(!q||q.goal!=='mass'||!Object.hasOwn(COACH_STRENGTH_LEVEL,q.level)||![2,3,4].includes(+q.days)||
+    typeof blocksEnabled!=='function'||!blocksEnabled()||
+    (q.place!=='g'&&!(coachMassHomeChoice(q)&&q.massHomeKit==='equipped')))return null;
+ const id='mass_coach_'+COACH_STRENGTH_LEVEL[q.level]+'_'+(q.place==='b'?'h':'g')+Number(q.days)+'_v1';
+ return COACH_MASS_RELEASE.includes(id)?id:null;
+}
 function coachStrengthRoute(q){
  if(!q||q.goal!=='str'||!Object.hasOwn(COACH_STRENGTH_LEVEL,q.level)||
     !['b','g'].includes(q.place)||![2,3,4].includes(+q.days)||
@@ -416,32 +431,44 @@ function coachStrengthRoute(q){
  const id='str_coach_'+COACH_STRENGTH_LEVEL[q.level]+'_'+(q.place==='b'?'h':'g')+Number(q.days)+'_v1';
  return COACH_STRENGTH_RELEASE.includes(id)?id:null;
 }
-function coachExactRoute(q){return coach30iRoute(q)||coachStrengthRoute(q)}
-function coach30iEquipmentMismatch(){return coachExactId(S.block?.id)&&!eqPlaces().includes(S.prof?.place||'g')}
+function coachExactRoute(q){return coach30iRoute(q)||coachStrengthRoute(q)||coachMassRoute(q)}
+function coachSavedPlace(){const id=S.block?.id;return coachMassId(id)?(coachMassHomeId(id)?'d':'g'):(S.prof?.place||'g')}
+function coach30iEquipmentMismatch(){return coachExactId(S.block?.id)&&!eqPlaces().includes(coachSavedPlace())}
+function coachMassEquipmentHTML(){
+ if(!coachMassId(S.block?.id))return '';
+ const home=coachSavedPlace()==='d';
+ return '<section class="card" id="coach-mass-equipment"><b>Оборудование программы</b><p class="mut">'+
+ (home?'Дом: регулируемые гантели и устойчивая тренировочная скамья.':'Тренажёрный зал')+'</p>'+
+ (coach30iEquipmentMismatch()?'<p role="status" id="coach-mass-equipment-warning">Выбери профиль оборудования, который соответствует месту программы.</p><button class="full" id="coach-mass-equipment-switch">'+
+ (home?'Выбрать домашний профиль с гантелями':'Выбрать профиль зала')+'</button>':'')+'</section>';
+}
 function coach30iMatch(q,id){
  const b=getBlock(id),frequency=+q.days,expected=frequency===2?32:36;
  if(q.lim?.length||q.acc&&q.acc!=='none'||q.fitNoJump==='unknown')return {status:'RESTRICTION_NOT_COVERED'};
- const strength=coachStrengthId(id);
- if(!b||b.id!==id||b.goal!==(strength?'str':'fit')||b.level!==q.level||b.place!==q.place||
+ const strength=coachStrengthId(id),mass=coachMassId(id),homeMass=coachMassHomeId(id),place=homeMass?'d':q.place;
+ if(homeMass&&(q.massDumbbells!==true||q.massBench!==true))return {status:'MASS_EQUIPMENT_MISSING'};
+ if(!b||b.id!==id||b.goal!==(mass?'mass':strength?'str':'fit')||b.level!==q.level||b.place!==place||
     +b.days_per_week!==frequency||b.workouts?.length!==expected||
-    (q.place==='b'&&b.pullup_bar!==false)||b.coachEdition!==(strength?'strength-v1':'30i')||
+    (q.place==='b'&&b.pullup_bar!==false)||b.coachEdition!==(mass?'mass-v1':strength?'strength-v1':'30i')||
     !Array.isArray(b.coachEquipment)||!b.coachEquipment.length||
     b.coachEquipment.some(x=>typeof x!=='string'||!x.trim()))return {status:'CONTENT_CONFLICT'};
  if(q.fitNoJump==='1'&&b.coachNoJump!==true)return {status:'JUMP_REQUIRED'};
- const a={...q,places:q.place,bar:'0'};
+ const a={...q,place,places:place,bar:'0'};
  const gen=planFromBlock(b,a);
  if(gen.days.length!==expected||gen.days.some(d=>{
-   if(!d.wu||!d.cd||!d.items.length||d.limWarn?.length)return true;
+   if(!d.wu||!d.cd||!d.items.length||d.limWarn?.length||id==='mass_coach_a_h2_v1'&&!coachPairOrder(d.items,d.coachPairs))return true;
    const ids=d.items.map(i=>i.exId).concat(wuRows(d.wu).map(i=>i.id),cdRows(d.cd).map(i=>i.id)).filter(Boolean);
-   return ids.some(x=>!catalogHasEx(x)||!eqAvail(x,q.place)||(q.place==='b'&&BLOCK_NEEDS_BAR.has(x))||(q.fitNoJump==='1'&&starterLowImpactIsJump(x)));
+   return ids.some(x=>!catalogHasEx(x)||!eqAvail(x,place)||(q.place==='b'&&BLOCK_NEEDS_BAR.has(x))||(q.fitNoJump==='1'&&starterLowImpactIsJump(x)));
  }))return {status:'CONTENT_CONFLICT'};
- return {status:'match',gen,equipment:b.coachEquipment,hint:strength?b.coachHint:''};
+ return {status:'match',gen,equipment:b.coachEquipment,hint:strength||mass?b.coachHint:''};
 }
 function coach30iApply(pr,result){
  if(programChangeBlocked()||!$('#coach30i-kit-confirm').checked)return;
  if(result.status!=='match'||coachExactRoute(pr.a)!==result.gen.blockId)return;
  if(S.program&&!confirm('Заменить текущую программу? История тренировок сохранится.'))return;
- const {fitKit,fitNoJump,fitAnchor,fitWarmKit,fitCross,fitGearSet,variant,daysAsked,...prof}=pr.a;
+ if(coachMassHomeId(result.gen.blockId)&&(pr.a.massDumbbells!==true||pr.a.massBench!==true))return;
+ const {fitKit,fitNoJump,fitAnchor,fitWarmKit,fitCross,fitGearSet,variant,daysAsked,massHomeKit,massDumbbells,massBench,...prof}=pr.a;
+ if(coachMassHomeId(result.gen.blockId))prof.place='d';
  const prior=S, block={id:result.gen.blockId,next:0,passAt:Date.now()};
  S={...S,prof,goal:prof.goal,days:prof.days,program:result.gen.days,progName:pr.name,why:result.gen.why,next:0,block,limSeen:1,obDone:1,obOffer:2};
  if(typeof eqOnProgramApplied==='function')eqOnProgramApplied(prof);
@@ -474,12 +501,17 @@ function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();
  ${filter('Пол','sex',[['m','Мужской'],['f','Женский']],Q.place!=='b')}
  ${Q.place==='b'?`${filter('Есть турник?','bar',[['1','Да'],['0','Нет']])}<p class="mut qfilter-wide" id="qhome">Для домашних тренировок могут понадобиться полотенце, рюкзак и устойчивая опора.</p>`:''}
  ${blocks?filter('Акцент','acc',[['none','Нет'],['back','Спина'],['arms','Руки'],['glutes','Ягодицы и ноги'],['abs','Пресс']],true):multi('prio','Приоритетные мышцы','Можно выбрать несколько вариантов.')}
+ ${coachMassHomeChoice(Q)?filter('Оборудование дома','massHomeKit',[['','Обычный домашний вариант'],['equipped','Дом с гантелями и скамьёй']],true):''}
+ ${coachMassHomeChoice(Q)&&Q.massHomeKit==='equipped'?`<div class="qfilter-options qfilter-wide" style="grid-template-columns:1fr">
+ <label><input id="qf-massDumbbells" data-mass-kit="massDumbbells" type="checkbox"${Q.massDumbbells?' checked':''}> <span>У меня есть регулируемые гантели</span></label>
+ <label><input id="qf-massBench" data-mass-kit="massBench" type="checkbox"${Q.massBench?' checked':''}> <span>У меня есть устойчивая тренировочная скамья</span></label>
+ </div>`:''}
  ${multi('lim','Ограничения','Заменим рискованные упражнения.')}
  <h3 class="qfilter-wide" id="qf-optional">Вес и возраст (необязательно)</h3>
  <label class="qfilter" for="bwkg"><span>Вес тела, кг</span><input type="number" id="bwkg" inputmode="decimal" step="0.1" min="30" max="300" placeholder="не указан" value="${esc(S.weightKg||'')}"></label>
  <label class="qfilter" for="agey"><span>Возраст</span><input type="number" id="agey" inputmode="numeric" step="1" min="14" max="100" placeholder="не указан" value="${esc(S.age||'')}"></label>
  <p class="mut qfilter-wide">Вес помогает оценить калории, возраст нужен для пульсовых зон. Эти данные сохраняются отдельно от программы.</p>
- ${coachExactRoute(Q)?'<p class="mut qfilter-wide">Время покажем для выбранной программы.</p>':quizLen(filter,blocks)}</section>
+ ${coachExactRoute(Q)?'<p class="mut qfilter-wide" id="coach-planned-duration">Время покажем для выбранной программы.</p>':quizLen(filter,blocks)}</section>
  <p class="card" role="status" id="coach30i-status" hidden></p>
  <div class="program-actions">
  <button type="button" class="pri full program-action" id="qgo">Подобрать программу</button>
@@ -492,8 +524,11 @@ function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();
  };
  app.querySelectorAll('[data-qfilter]').forEach(el=>el.onchange=()=>{
    const k=el.dataset.qfilter;
-   Q[k]=['days','len'].includes(k)?+el.value:el.value;redraw(el);
+   Q[k]=['days','len'].includes(k)?+el.value:el.value;
+   if(['goal','place','bar','massHomeKit'].includes(k)){delete Q.massDumbbells;delete Q.massBench;if(k!=='massHomeKit')delete Q.massHomeKit}
+   redraw(el);
  });
+ app.querySelectorAll('[data-mass-kit]').forEach(el=>el.onchange=()=>{Q[el.dataset.massKit]=el.checked});
  app.querySelectorAll('[data-qmulti]').forEach(el=>el.onchange=()=>{
    const k=el.dataset.qmulti,v=el.value;
    Q[k]=el.checked?[...new Set([...Q[k],v])]:Q[k].filter(x=>x!==v);
@@ -501,13 +536,19 @@ function quiz(){$('#title').textContent='Анкета';Q=Q||questionnaireSeed();
  });
  $('#bwkg').onchange=e=>saveQuestionnaireMeasure(e.target,'weightKg','weightAsked',30,300,'Вес: от 30 до 300 кг',10);
  $('#agey').onchange=e=>saveQuestionnaireMeasure(e.target,'age','ageAsked',14,100,'Возраст: от 14 до 100 лет',1);
- $('#qcat').onclick=()=>leaveQuestionnaire('catalog');$('#qgo').onclick=()=>{
+ $('#qcat').onclick=()=>leaveQuestionnaire('catalog');$('#qgo').onclick=async()=>{
  const id=coachExactRoute(Q);
  if(id){
+  const form=Q,button=$('#qgo');
+  if(coachMassId(id)&&!BLOCKS[id]){
+   button.disabled=true;await preloadSavedBlock(id);
+   if(view!=='quiz'||Q!==form||$('#qgo')!==button)return;
+   button.disabled=false;
+  }
   const a={...Q},r=coach30iMatch(a,id);
   if(r.status!=='match'){
    const status=$('#coach30i-status');status.hidden=false;
-   status.textContent=catalogT(r.status==='RESTRICTION_NOT_COVERED'?'Для выбранного ограничения или акцента нет проверенной программы.':'Не удалось открыть проверенную программу. Текущий план не изменён.');return;
+   status.textContent=catalogT(r.status==='RESTRICTION_NOT_COVERED'?'Для выбранного ограничения или акцента нет проверенной программы.':r.status==='MASS_EQUIPMENT_MISSING'?'Подтверди, что у тебя есть и регулируемые гантели, и устойчивая тренировочная скамья.':'Не удалось открыть проверенную программу. Текущий план не изменён.');return;
   }
   a.lenLabel=r.gen.timeLabel;const mins=a.lenLabel.match(/\d+/g);if(mins?.length)a.len=+mins.at(-1);
   return preview({name:'Моя программа: '+goalName(a.goal,a.place),desc:'Предпросмотр подбора',a,coachPreview:r},'quiz');
@@ -561,15 +602,18 @@ function preview(pr,back){
 function renderPreview(){const{pr,gen}=PV,a=pr.a;$('#title').textContent='Программа';$('#nav').classList.add('hidden');
  const refs=[...new Set(gen.why.flatMap(w=>w[1]))],summary=PV.back==='catalog'&&!pr.starter?catalogSummary(pr):'';
  const desc=PV.noJump&&starterBaseId(pr.blockId)==='loss_nov_3_b_nobar_b36'?'Совмещай силовые упражнения на всё тело с кардио.':pr.desc;
+ const mass=!!pr.coachPreview&&coachMassId(gen.blockId);
+ const startButton=`<button class="pri full" id="pstart"${pr.coachPreview?' disabled':''}>Начать программу</button>`;
  const jumpOption=PV.starterBase?`<div class="qfilter-options starter-options">
   <label for="starter-no-jump"><input type="checkbox" id="starter-no-jump" aria-describedby="starter-no-jump-tip"${PV.noJump?' checked':''}> <span>Без прыжков</span></label>
   <p class="mut" id="starter-no-jump-tip">В разминке и кардио вместо прыжков будет ходьба. Время не изменится.</p></div>`:'';
- app.innerHTML=`<div class="card"><h2 style="margin-top:0">${esc(pr.name)}</h2><div class="mut">${esc(pr.starter?catalogT(desc):desc)}</div><div style="margin-top:8px">${tags(a,pr.starter)}</div>${pr.starter?catalogStarterInfo(pr):''}${summary?`<p class="mut" id="catalog-preview-summary">${esc(summary)}</p>`:''}${gen.timeLabel&&!pr.starter?`<p class="mut" style="margin-bottom:0">Реальное время с разминкой и заминкой: ${esc(gen.timeLabel)}${gen.shorter?' — тренировка короче выбранного времени: объём новичка не раздуваем.':''}</p>`:''}${gen.advice?`<p class="mut">${esc(gen.advice)}</p>`:''}${jumpOption}${starterFoundation(pr.blockId)&&starterBaseId(pr.blockId)==='str_nov_3_b_nobar_b36'?`<p class="mut" id="starter-strength-press-path">${esc(catalogT(STARTER_STRENGTH_PRESS_PATH))}</p>`:''}</div>
+ app.innerHTML=`<div class="card"><h2 style="margin-top:0">${esc(pr.name)}</h2><div class="mut">${esc(pr.starter?catalogT(desc):desc)}</div><div style="margin-top:8px">${tags(pr.coachPreview&&coachMassHomeId(gen.blockId)?{...a,place:'d'}:a,pr.starter)}</div>${pr.starter?catalogStarterInfo(pr):''}${summary?`<p class="mut" id="catalog-preview-summary">${esc(summary)}</p>`:''}${gen.timeLabel&&!pr.starter?`<p class="mut" style="margin-bottom:0">Реальное время с разминкой и заминкой: ${esc(gen.timeLabel)}${gen.shorter?' — тренировка короче выбранного времени: объём новичка не раздуваем.':''}</p>`:''}${gen.advice?`<p class="mut">${esc(gen.advice)}</p>`:''}${jumpOption}${starterFoundation(pr.blockId)&&starterBaseId(pr.blockId)==='str_nov_3_b_nobar_b36'?`<p class="mut" id="starter-strength-press-path">${esc(catalogT(STARTER_STRENGTH_PRESS_PATH))}</p>`:''}</div>
  ${pr.coachPreview?`<section class="card" id="coach30i-kit"><b>Оборудование программы</b><ul>${pr.coachPreview.equipment.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul><label><input id="coach30i-kit-confirm" type="checkbox"> У меня есть всё указанное оборудование</label><p class="mut">Текущий план изменится только после подтверждения.</p>${pr.coachPreview.hint?'<p class="mut" id="strength-overload-hint">'+esc(catalogT(pr.coachPreview.hint))+'</p>':''}</section>`:''}
- ${gen.days.length>4?'<p class="mut">Нажми на тренировку, чтобы открыть упражнения.</p>':''}${gen.days.map((d,di)=>`${weekHead(gen.days,di)}<details class="card dayc"${gen.days.length<=4||di===PV.open?' open':''} data-di="${di}"><summary><b>${esc(workoutLabel(d,di))}</b> <span class="mut">≈ ${dayMin(d,a)} мин · ${d.items.length} упражн.</span></summary>${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d):''}${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,a).min} мин</span></summary>${warmHTML(warmPlan(d,a))}</details>`}${d.items.map((it,ii)=>`<div class="li"><div class="grow">${esc(exBy(it.exId).name)}${strengthLeadInHTML(it)}</div>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span>${!pr.coachPreview&&starterSwapAvailable(it.exId,pr.starter?starterHomeContext(pr.blockId,PV.noJump?2:1,a):a,it)?`<button class="sm" data-sw="${di},${ii}" aria-label="Заменить">⇄</button>`:''}</div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}</details>`).join('')}
+ ${mass?startButton:''}
+ ${gen.days.length>4?'<p class="mut">Нажми на тренировку, чтобы открыть упражнения.</p>':''}${gen.days.map((d,di)=>`${weekHead(gen.days,di)}<details class="card dayc"${gen.days.length<=4||di===PV.open?' open':''} data-di="${di}"><summary><b>${esc(workoutLabel(d,di))}</b> <span class="mut">≈ ${dayMin(d,a)} мин · ${d.items.length} упражн.</span></summary>${coachPairGroupHTML(d)}${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d):''}${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,a).min} мин</span></summary>${warmHTML(warmPlan(d,a))}</details>`}${d.items.map((it,ii)=>`<div class="li"><div class="grow">${esc(exBy(it.exId).name)}${d.coachPairs?'':strengthLeadInHTML(it)}</div>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span>${!pr.coachPreview&&starterSwapAvailable(it.exId,pr.starter?starterHomeContext(pr.blockId,PV.noJump?2:1,a):a,it)?`<button class="sm" data-sw="${di},${ii}" aria-label="Заменить">⇄</button>`:''}</div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}</details>`).join('')}
  <h2>Почему программа построена так</h2><div class="card">${gen.why.map(([t,r])=>`<p style="margin:6px 0">• ${t} ${r.length?`<span class="mut">${r.map(k=>'['+(refs.indexOf(k)+1)+']').join('')}</span>`:''}</p>`).join('')}
  <div class="mut" style="font-size:12px;margin-top:10px">${refs.map((k,i)=>`<p>[${i+1}] ${SRC[k]}</p>`).join('')}</div></div>
- <button class="pri full" id="pstart"${pr.coachPreview?' disabled':''}>Начать программу</button><button class="full" id="pback" style="margin:8px 0 20px">← Назад</button>`;
+ ${mass?'':startButton}<button class="full" id="pback" style="margin:8px 0 20px">← Назад</button>`;
  const noJump=$('#starter-no-jump');
  if(PV.starterBase&&noJump)noJump.onchange=()=>{const y=scrollY;PV.noJump=noJump.checked;
   PV.gen=PV.noJump?starterLowImpact(PV.starterBase,a):PV.starterBase;renderPreview();
@@ -661,7 +705,7 @@ function swapActiveItem(A,idx,nid){const it=A&&A.items&&A.items[idx];if(!it||!ni
  if(!left){toast('Упражнение уже выполнено — замена не нужна');return'done'}
  const n={exId:nid,ns:left,rest:it.rest,min:dose.min,max:dose.max,swFrom:it.exId,sets:Array.from({length:left},(_,j)=>fill({w:'',r:dose.max,done:false},j))};
  if(it.sec)n.sec=it.sec;it.sets=done;it.swStop=1;A.items.splice(idx+1,0,n);return'split'}
-function lastSets(exId,beforeId,doseUnit){for(let i=S.workouts.length-1;i>=0;i--){const w=S.workouts[i];if(w.id===beforeId)continue;const it=w.items.find(x=>x.exId===exId&&coachDoseCycles(x)===(doseUnit==='cycles'));if(it&&it.sets.some(s=>s.done))return it.sets.filter(s=>s.done)}return null}
+function lastSets(exId,beforeId,doseUnit){for(let i=S.workouts.length-1;i>=0;i--){const w=S.workouts[i];if(w.id===beforeId||w.coachPairIncomplete)continue;const it=w.items.find(x=>x.exId===exId&&coachDoseCycles(x)===(doseUnit==='cycles'));if(it&&it.sets.some(s=>s.done))return it.sets.filter(s=>s.done)}return null}
 function hint(item){const l=lastSets(item.exId);if(!l||isCardio(item.exId))return'';
  if(l.length>=item.sets&&l.every(s=>s.r>=item.max))return`<div class="pr" style="font-size:13px">⬆ В прошлый раз все подходы на ${esc(item.max)}+ — добавь вес (+2,5 кг)</div>`;return''}
 // D-238: «Тренировки» tab = next/current workout card + every program workout by week (✓ done). One list for the plain and block programs.
@@ -676,9 +720,11 @@ function todayOpenCardHTML(sel){const d0=coach30iWeek3Day(S,sel),d=typeof eqAdap
  const skip=sel===due&&typeof blockActive==='function'&&blockActive()?'<button class="full" id="blk-skip" style="margin-top:8px">Пропустить тренировку</button>':'';
  return`<div class="card"><button class="sm" id="tback" style="margin-bottom:8px">← К списку тренировок</button><div class="mut">${goalName(S.goal,S.prof&&S.prof.place)} · ${S.days}× в неделю</div><h2 style="margin-top:6px">${esc(workoutLabel(d,sel))}</h2><div class="mut">${sel===due?'По плану сегодня':'Выбранный день'} · ≈ ${mins} мин · ${d.items.length} упражн.</div>${typeof blockLimWarnHTML==='function'?blockLimWarnHTML(d0):''}
  <button class="pri full wstart" id="start" style="margin:8px 0 12px">▶ Начать тренировку</button>
- ${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,S.prof).min} мин</span></summary>${warmHTML(warmPlan(d,S.prof))}</details>`}${d.items.map((it,ii)=>`<div class="li exo" data-exo="m,${ii}">${animShot(it.exId)}<div class="grow">${esc(exBy(it.exId).name)}${strengthLeadInHTML(it)}${coachStrengthId(S.block?.id)?'':hint(it)}</div>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span></div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}
+ ${coachPairGroupHTML(d)}${d.wu&&typeof wuHTML==='function'?wuHTML(d.wu):`<details class="wud"><summary>🔥 <b>Разминка</b> <span class="mut">≈ ${warmPlan(d,S.prof).min} мин</span></summary>${warmHTML(warmPlan(d,S.prof))}</details>`}${d.items.map((it,ii)=>`<div class="li exo" data-exo="m,${ii}">${animShot(it.exId)}<div class="grow">${esc(exBy(it.exId).name)}${d.coachPairs?'':strengthLeadInHTML(it)}${coachStrengthId(S.block?.id)||coachMassId(S.block?.id)?'':hint(it)}</div>${techBtn(it.exId)}<span class="mut">${esc(setTxt(it))}</span></div>`).join('')}${d.cd&&typeof cdHTML==='function'?cdHTML(d.cd):''}
  ${skip}</div>`}
-function todayBind(sel){const due=dayDue();const st=$('#start');if(st)st.onclick=()=>startW(TOPEN?sel:due);const tb=$('#tback');if(tb)tb.onclick=()=>today();dayListBind();const sk=$('#blk-skip');if(sk)sk.onclick=()=>{if(typeof skipBlockWorkout==='function')skipBlockWorkout(S);if(typeof save==='function')save();if(typeof toast==='function')toast('Тренировка перенесена');if(typeof go==='function')go('today')}}
+function todayBind(sel){const eq=$('#coach-mass-equipment-switch');if(eq)eq.onclick=()=>{if(!S.active){eqSetActive(coachSavedPlace()==='d'?'home':'gym');today(TOPEN?sel:undefined)}};
+ const start=$('#start');if(start&&coachMassId(S.block?.id)&&coach30iEquipmentMismatch()){start.disabled=true;start.setAttribute('aria-describedby','coach-mass-equipment-warning')}
+ const due=dayDue();const st=$('#start');if(st)st.onclick=()=>startW(TOPEN?sel:due);const tb=$('#tback');if(tb)tb.onclick=()=>today();dayListBind();const sk=$('#blk-skip');if(sk)sk.onclick=()=>{if(typeof skipBlockWorkout==='function')skipBlockWorkout(S);if(typeof save==='function')save();if(typeof toast==='function')toast('Тренировка перенесена');if(typeof go==='function')go('today')}}
 function dayListHTML(sel,withStart){if(!S.program||!S.program.length)return'';const due=dayDue();const btn=(p,i)=>`<button class="full dayb${dayDone(i)?' done':''}${i===sel?' pri sel':''}" style="margin:4px 0;text-align:left;height:auto;padding:12px 14px" data-i="${i}"${i===sel?' aria-current="true"':''}>${dayDone(i)?'✓ ':''}${dayRowLabel(p,i)}</button>${withStart&&i===due?dayStartHTML(due):''}`;
  return`<h2>Все тренировки программы</h2>${S.program.map(btn).join('')}`}
 function dayListBind(){app.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{today(+b.dataset.i);scrollTo({top:0,behavior:'smooth'})})}
@@ -687,6 +733,7 @@ function renderTodayScreen(pick){$('#title').textContent='Тренировки';
  TOPEN=pick!=null&&isFinite(+pick)&&+pick>=0&&!!S.program[+pick];const due=dayDue();const sel=TOPEN?+pick:due;TSEL=sel;
  if(!TOPEN)app.innerHTML=`<div class="mut">${goalName(S.goal,S.prof&&S.prof.place)} · ${S.days}× в неделю</div>${dayListHTML(sel,true)}`;
  else app.innerHTML=`${todayOpenCardHTML(sel)}${dayListHTML(sel,false)}`;
+ if(coachMassId(S.block?.id))app.insertAdjacentHTML('afterbegin',coachMassEquipmentHTML());
  todayBind(sel)}
 function today(sel){if(!S.program||!S.program.length){$('#title').textContent='Тренировки';return catalog()}return renderTodayScreen(sel)}
 function coach30iWeek3Applies(state,i){
@@ -713,20 +760,87 @@ function coach30iWeek3Ask(i){
  $('#coach30i-week-full').onclick=()=>choose('full');
  $('#coach30i-week-cancel').onclick=close;
 }
+function coachPaired(A){return A?.blk==='mass_coach_a_h2_v1'}
+function coachPairNext(A){
+ const rows=coachPairOrder(A?.items,A?.coachPairs);
+ if(!rows||!A.items.every(it=>Array.isArray(it.sets)&&it.sets.length===it.ns))return {invalid:true};
+ const n=rows.findIndex(({i,k})=>!A.items[i].sets[k].done);
+ if(n<0)return null;
+ if(rows.slice(n+1).some(({i,k})=>A.items[i].sets[k].done))return {invalid:true};
+ const row=rows[n],group=[...new Set(rows.filter(r=>r.g===row.g).map(r=>r.i))];
+ const prep=group.filter(i=>A.items[i].coachLeadIn?.length);
+ return {...row,prep,ready:!prep.length||A.coachPairReady?.[row.g]===true};
+}
+function coachPairCanLog(A,i,k){
+ if(!coachPaired(A))return true;
+ const row=coachPairNext(A);
+ return !S.prof?.lim?.length&&!!row?.ready&&row.i===i&&row.k===k;
+}
+function coachPairGroupHTML(d){
+ if(!d.coachPairs||!coachPairOrder(d.items,d.coachPairs))return '';
+ return '<div class="mut" data-coach-pair-order><b>'+catalogT('Рабочие подходы по очереди')+'</b>'+
+ d.coachPairs.map((seq,i)=>{
+  const prep=[...new Set(seq)].map(id=>d.items.find(it=>it.exId===id)).filter(it=>it?.coachLeadIn?.length);
+  return '<div><b>'+catalogT('Группа')+' '+(i+1)+':</b> '+
+    (prep.length?'<p>'+esc(catalogT('Перед первым рабочим подходом выполни все подводящие подходы группы.'))+'</p>'+
+      prep.map(it=>'<div><b>'+esc(exBy(it.exId).name)+'</b>'+strengthLeadInHTML(it)+'</div>').join(''):'')+
+    '<p>'+seq.map(id=>esc(exBy(id).name)).join(' → ')+'</p></div>';
+ }).join('')+'</div>';
+}
+function coachPairPanel(A){
+ if(!coachPaired(A))return '';
+ const row=coachPairNext(A);
+ const content=S.prof?.lim?.length?'<p role="status">Для выбранного ограничения или акцента нет проверенной программы.</p>':row?.invalid?'<p role="status">Не удалось открыть порядок подходов. Текущий план не изменён.</p>':
+ !row?'<p role="status">Все рабочие подходы выполнены.</p>':
+ `<p role="status"><b>${catalogT('Группа')} ${row.g+1} · ${catalogT('Следующий рабочий подход')}:</b> ${esc(exBy(A.items[row.i].exId).name)} · ${row.k+1}/${A.items[row.i].ns}</p>
+ ${!row.ready?`<p>Перед первым рабочим подходом выполни все подводящие подходы группы.</p>${row.prep.map(i=>`<div><b>${esc(exBy(A.items[i].exId).name)}</b>${strengthLeadInHTML(A.items[i])}</div>`).join('')}<button class="full" id="coach-pair-ready">Подводящие подходы выполнены</button>`:`<button class="full" id="coach-pair-next" data-coach-i="${row.i}">К следующему подходу</button>`}`;
+ return '<section class="card" id="coach-pair-panel">'+content+'</section>';
+}
+function coachPairPaint(A){
+ const panel=$('#coach-pair-panel');if(!panel||S.active!==A)return;
+ panel.outerHTML=coachPairPanel(A);
+ app.querySelectorAll('button[data-done]').forEach(b=>{const [i,k]=b.dataset.done.split(',').map(Number);b.disabled=!coachPairCanLog(A,i,k)});
+ coachPairBind(A);
+}
+function coachPairBind(A,inDetail=false){
+ const ready=$('#coach-pair-ready');if(ready)ready.onclick=()=>{
+  const row=coachPairNext(A);if(S.active!==A||!row?.prep?.length||row.ready)return;
+  const old=A.coachPairReady;A.coachPairReady=Object.assign([],old);A.coachPairReady[row.g]=true;
+  if(!save()){A.coachPairReady=old;return}
+  if(inDetail)exView();else coachPairPaint(A);
+ };
+ const next=$('#coach-pair-next');if(next)next.onclick=()=>{
+  const row=coachPairNext(A);if(S.active!==A||!row?.ready||Number(next.dataset.coachI)!==row.i)return;
+  if(inDetail){const pos=exList().findIndex(e=>e.src==='m'&&e.i===row.i);if(pos>=0)exStep(pos-EXS.pos)}
+  else exOpen('m',row.i);
+ };
+}
 function startW(i){
  const coachWorkout=coachExactId(S.block?.id);
  if(coachWorkout&&S.active)return;
+ if(S.block?.id==='mass_coach_a_h2_v1'&&S.prof?.lim?.length){toast('Для выбранного ограничения или акцента нет проверенной программы.');return}
  if(coach30iEquipmentMismatch()){toast('Выбери профиль оборудования, который соответствует месту программы.');return}
  if(coach30iWeek3Applies(S,i)&&!['light','full'].includes(S.block.coachWeek3))return coach30iWeek3Ask(i);
- const previousActive=S.active,src=coach30iWeek3Day(S,i),d=typeof blockNoBarSavedDay==='function'?blockNoBarSavedDay(src):src;const tw=!!(d.wu&&typeof wuRows==='function');S.active={id:'w'+Date.now(),start:Date.now(),dayIdx:i,dayName:d.name,n:dayNum(d,i),blk:coachWorkout||typeof blockActive==='function'&&blockActive()?S.block.id:undefined,...(coachWorkout?{eqProfile:eqActiveId()}:{}),notes:'',warm:tw?{t:1,wu:d.wu,c:wuRows(d.wu).map(()=>false)}:(()=>{const P=warmPlan(d,S.prof);return{P,c:warmItems(P).map(()=>false)}})(),cool:d.cd&&typeof cdRows==='function'?{cd:d.cd,c:cdRows(d.cd).map(()=>false)}:null,
- items:d.items.map(it=>{const l=S.autoW!==false?lastSets(it.exId,null,it.doseUnit):null;return{exId:it.exId,ns:it.sets,rest:it.rest,min:it.min,max:it.max,sec:it.sec?1:0,...(it.perSide===true?{perSide:true}:{}),...shelfCoaching(it),sets:Array.from({length:it.sets},(_,k)=>{const p=l&&(l[k]||l[l.length-1]);return{w:p?p.w:'',r:p?p.r:it.max,pf:!!p,done:false}})}})};
+ const previousActive=S.active,src=coach30iWeek3Day(S,i),d=typeof blockNoBarSavedDay==='function'?blockNoBarSavedDay(src):src;
+ if(S.block?.id==='mass_coach_a_h2_v1'&&!coachPairOrder(d?.items,d?.coachPairs)){toast('Не удалось открыть порядок подходов. Текущий план не изменён.');return}
+ const tw=!!(d.wu&&typeof wuRows==='function');S.active={id:'w'+Date.now(),start:Date.now(),dayIdx:i,dayName:d.name,n:dayNum(d,i),blk:coachWorkout||typeof blockActive==='function'&&blockActive()?S.block.id:undefined,...(coachWorkout?{eqProfile:eqActiveId()}:{}),...(coachMassId(S.block?.id)&&d.deload?{dl:'block'}:{}),...(S.block?.id==='mass_coach_a_h2_v1'?{coachPairs:d.coachPairs.map(seq=>seq.slice())}:{}),notes:'',warm:tw?{t:1,wu:d.wu,c:wuRows(d.wu).map(()=>false)}:(()=>{const P=warmPlan(d,S.prof);return{P,c:warmItems(P).map(()=>false)}})(),cool:d.cd&&typeof cdRows==='function'?{cd:d.cd,c:cdRows(d.cd).map(()=>false)}:null,
+ items:d.items.map(it=>{const l=S.autoW!==false&&!(coachMassId(S.block?.id)&&d.deload)?lastSets(it.exId,null,it.doseUnit):null;return{exId:it.exId,ns:it.sets,rest:it.rest,min:it.min,max:it.max,sec:it.sec?1:0,...(it.perSide===true?{perSide:true}:{}),...shelfCoaching(it),sets:Array.from({length:it.sets},(_,k)=>{const p=l&&(l[k]||l[l.length-1]);return{w:p?p.w:'',r:coachMassId(S.block?.id)?it.max:p?p.r:it.max,pf:!!p,done:false}})}})};
  const mode=S.block&&starterHomeMode(S.active.blk,S.block.starterMode);if(mode)S.active.starterMode=mode;
  // A matched workout must be durably started before exposing its active clock.
  if(!save()&&coachWorkout){S.active=previousActive;return}
  go('today')}
 let durInt;
 // D-235: one place that marks a set done (workout list ✓ and the exercise screen «+»): auto-weight carry-over, PR check, rest timer.
-function setDone(it,k){const s=it.sets[k];s.done=true;s.pf=false;if(s.w==='')s.w=0;if(s.r==='')s.r=0;if(S.autoW!==false&&!isCardio(it.exId))it.sets.slice(k+1).forEach(n=>{if(!n.done&&(n.pf||n.w==='')){n.w=s.w;n.pf=true}});if(!coachDoseCycles(it))checkPR(it.exId,s);if(it.rest&&!isCardio(it.exId))startTimer(S.restOverride||it.rest);else if(pendingFan)playFanfareOnly();pendingFan=false}
+function setDone(it,k){
+ const paired=coachPaired(S.active);
+ if(paired&&!coachPairCanLog(S.active,S.active.items.indexOf(it),k))return;
+ const original=paired?it.sets.map(s=>({...s})):null,s=it.sets[k];s.done=true;s.pf=false;if(s.w==='')s.w=0;if(s.r==='')s.r=0;
+ if(S.autoW!==false&&!isCardio(it.exId))it.sets.slice(k+1).forEach(n=>{if(!n.done&&(n.pf||n.w==='')){n.w=s.w;n.pf=true}});
+ if(!coachDoseCycles(it))checkPR(it.exId,s);
+ if(paired&&!save()){it.sets=original;pendingFan=false;return false}
+ if(it.rest&&!isCardio(it.exId))startTimer(paired?it.rest:S.restOverride||it.rest);else if(pendingFan)playFanfareOnly();pendingFan=false;
+ return true
+}
 // D-286: keep already-painted MoveKit poster nodes across a full workout re-render (add/remove set, swap).
 // D-289: reuse ONLY list thumbnails (span.athumb.mkposter, not .mkwide) into a slot of exactly the same
 // kind and classes, and only when the old node really holds a painted <img>. Before, any painted
@@ -791,23 +905,24 @@ function patchSets(i){
     if(w)w.value=s.w;if(r)r.value=s.r;
   });
 }
-function workoutView(){const A=S.active;$('#title').textContent=historyLabel(A);
+function workoutView(){const A=S.active,paired=coachPaired(A);$('#title').textContent=historyLabel(A);
  const own=typeof isDiaryWorkout==='function'&&isDiaryWorkout(A);
  reuseMkPosters(app,()=>{
  app.innerHTML=`<div class="card row"><div class="grow"><div class="mut">Длительность</div><b id="dur" style="font-size:22px"></b></div><button class="ok hidden" id="fin" aria-hidden="true" tabindex="-1">Завершить</button></div>
  ${typeof healthPanel==='function'?healthPanel():''}
  ${own?'<button class="full" id="addex">+ Добавить упражнение</button>':''}
  ${A.warm?(()=>{if(A.warm.t)return`<div class="card wucard">${wuHTML(A.warm.wu,A.warm.c)}</div>`;const total=warmItems(A.warm.P).length,n=warmDoneCount(A.warm.c,total),all=n===total;return`<div class="card wucard"><details ${all?'':'open'}><summary>🔥 <b>Разминка</b> ${warmProgressHTML(n,total)}</summary>${warmHTML(A.warm.P,A.warm.c)}</details></div>`})():''}
+ ${coachPairPanel(A)}
  ${A.items.map((it,i)=>{const c=isCardio(it.exId),cycles=coachDoseCycles(it),l=lastSets(it.exId,A.id,it.doseUnit);
   // v160 (task 6): holds (plank, towel-iso-curl) — the second column is seconds, the first one optional extra weight; data unchanged.
   const sec=!c&&(!!it.sec||(typeof isSecEx==='function'&&isSecEx(it.exId)));
   const sideDose=it.perSide===true?' · '+catalogT('на каждую сторону'):'';
   const prev=p=>{const w=p.w!==''&&p.w!=null&&+p.w!==0?esc(p.w)+(sec?' <span>кг</span> · ':' × '):'';return`<span>прошлый раз:</span> ${w}${esc(p.r)}${sec?' <span>с</span>':cycles?' <span>циклов</span>':w?'':' <span>повт.</span>'}`};
-  return`<div class="card"><div class="row exo" data-exo="m,${i}">${animShot(it.exId)}<h3 class="grow">${esc(exBy(it.exId).name)}</h3>${techBtn(it.exId)}${starterSwapAvailable(it.exId,starterSessionContext(A),it)?`<button class="sm" data-ws="${i}">⇄</button>`:''}<button class="sm" data-rm="${i}">✕</button></div>
- ${strengthLeadInHTML(it)}<div class="mut">Цель: ${esc(c?it.min+'–'+it.max+' мин':sec?(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+' с'+sideDose:(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+(cycles?' циклов':' повт.')+sideDose+', отдых '+fmtT(it.rest))}</div>
+  return`<div class="card"><div class="row exo" data-exo="m,${i}">${animShot(it.exId)}<h3 class="grow">${esc(exBy(it.exId).name)}</h3>${techBtn(it.exId)}${!paired&&starterSwapAvailable(it.exId,starterSessionContext(A),it)?`<button class="sm" data-ws="${i}">⇄</button>`:''}${paired?'':`<button class="sm" data-rm="${i}">✕</button>`}</div>
+ ${paired?'':strengthLeadInHTML(it)}${coachMassId(A.blk)&&it.shelfEffort?`<p class="mut"><b>Запас:</b> ${esc(catalogT(it.shelfEffort))}</p>`:''}<div class="mut">Цель: ${esc(c?it.min+'–'+it.max+' мин':sec?(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+' с'+sideDose:(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+(cycles?' циклов':' повт.')+sideDose+', отдых '+fmtT(it.rest))}</div>
  <div class="set mut" style="font-size:12px"><span>#</span><span>${c?'Уровень/км':sec?'Доп. вес, кг':'Вес, кг'}</span><span>${c?'Минуты':sec?'Секунды':cycles?'Циклы':'Повторы'}</span><span></span></div>
- ${it.sets.map((s,k)=>`<div class="set ${s.done?'done':''} ${s.pf&&!s.done?'pf':''}"><span class="n">${k+1}</span><input type="number" inputmode="decimal" step="0.5" value="${esc(s.w)}" data-i="${i}" data-k="${k}" data-f="w"><input type="number" inputmode="numeric" value="${esc(s.r)}" data-i="${i}" data-k="${k}" data-f="r"${sec?' aria-label="Секунды"':''}><button class="${s.done?'ok':''}" data-done="${i},${k}">✓</button>${l&&l[k]?`<div class="prev">${prev(l[k])}</div>`:''}</div>`).join('')}
- <div class="row"><button class="sm grow" data-add="${i}">+ подход</button><button class="sm grow" data-del="${i}">− подход</button></div></div>`}).join('')}
+ ${it.sets.map((s,k)=>`<div class="set ${s.done?'done':''} ${s.pf&&!s.done?'pf':''}"><span class="n">${k+1}</span><input type="number" inputmode="decimal" step="0.5" value="${esc(s.w)}" data-i="${i}" data-k="${k}" data-f="w"><input type="number" inputmode="numeric" value="${esc(s.r)}" data-i="${i}" data-k="${k}" data-f="r"${sec?' aria-label="Секунды"':''}><button class="${s.done?'ok':''}" data-done="${i},${k}"${paired&&!coachPairCanLog(A,i,k)?' disabled':''}>✓</button>${l&&l[k]?`<div class="prev">${prev(l[k])}</div>`:''}</div>`).join('')}
+ ${paired?'':`<div class="row"><button class="sm grow" data-add="${i}">+ подход</button><button class="sm grow" data-del="${i}">− подход</button></div>`}</div>`}).join('')}
  ${A.cool?`<div class="card wucard">${cdHTML(A.cool.cd,A.cool.c)}</div>`:''}
  <h2>Заметки</h2><textarea id="notes" rows="3" placeholder="Самочувствие, что получилось…">${esc(A.notes)}</textarea>
  <button class="pri full" id="fin2" style="margin:16px 0 0;min-height:52px;font-size:17px">Завершить тренировку</button>
@@ -815,23 +930,28 @@ function workoutView(){const A=S.active;$('#title').textContent=historyLabel(A);
  });
  const tick=()=>{const e=$('#dur');if(e)e.textContent=fmtT(Math.floor((Date.now()-A.start)/1000));if(typeof healthTick==='function')healthTick()};tick();clearInterval(durInt);durInt=setInterval(tick,1000);if(typeof healthBind==='function')healthBind();
  app.querySelectorAll('input[data-f]').forEach(inp=>inp.oninput=()=>{const s=A.items[inp.dataset.i].sets[inp.dataset.k];s[inp.dataset.f]=inp.value===''?'':+inp.value;if(s.pf){s.pf=false;inp.closest('.set').classList.remove('pf')}save()});
- app.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>{const[i,k]=b.dataset.done.split(',').map(Number),it=A.items[i],s=it.sets[k];if(!s.done)setDone(it,k);else{s.done=false;delete s.pr;delete s.prInfo}save();patchSets(i)});
+ app.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>{const[i,k]=b.dataset.done.split(',').map(Number),it=A.items[i],s=it.sets[k];if(paired&&!coachPairCanLog(A,i,k))return;if(!s.done)setDone(it,k);else{s.done=false;delete s.pr;delete s.prInfo}save();patchSets(i);if(paired)coachPairPaint(A)});
  app.querySelectorAll('[data-wu]').forEach(b=>b.onclick=()=>{const k=+b.dataset.wu;A.warm.c[k]=!A.warm.c[k];save();patchWuCd('wu',k)});
  app.querySelectorAll('[data-cd]').forEach(b=>b.onclick=()=>{const k=+b.dataset.cd;A.cool.c[k]=!A.cool.c[k];save();patchWuCd('cd',k)});
  app.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const it=A.items[b.dataset.add],l=it.sets[it.sets.length-1]||{w:'',r:''};it.sets.push(S.autoW!==false?{w:l.w,r:l.r,pf:l.w!=='',done:false}:{w:'',r:l.r,done:false});save();workoutView()});
  app.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{A.items[b.dataset.del].sets.pop();save();workoutView()});
  app.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{if(confirm('Убрать упражнение?')){A.items.splice(b.dataset.rm,1);save();workoutView()}});
  app.querySelectorAll('[data-ws]').forEach(b=>b.onclick=()=>{const it=A.items[b.dataset.ws];starterSwapModal(it.exId,starterSessionContext(A),id=>{swapActiveItem(A,+b.dataset.ws,id);save();workoutView()},it)});
+ coachPairBind(A);
  $('#notes').oninput=e=>{A.notes=e.target.value;save()};
  const add=$('#addex');if(add)add.onclick=()=>pickEx(id=>{const p=prmMe().a;A.items.push({exId:id,ns:3,rest:p[3],min:p[1],max:p[2],sets:[0,0,0].map(()=>({w:'',r:p[2],done:false})),limAck:typeof lgAckOf==='function'?lgAckOf(id):undefined});save();workoutView()});
  $('#cancel').onclick=()=>{if(confirm('Отменить тренировку без сохранения?')){S.active=null;if(typeof hr!=='undefined')try{hr.disconnect()}catch(e){}save();stopTimer();clearInterval(durInt);go('today')}};
  // D-259 (Eduards: «Завершить тренировку в конце должна быть.»): bottom button runs the same (wrapped) handler as the top «Завершить».
  $('#fin2').onclick=()=>{const f=$('#fin');if(f&&f.onclick)f.onclick()};
- $('#fin').onclick=()=>{const doneItems=A.items.filter(it=>it.sets.some(s=>s.done)).map(it=>({...it,sets:it.sets.filter(s=>s.done)}));
-  if(!doneItems.length&&!confirm('Нет выполненных подходов. Всё равно сохранить?'))return;
+ $('#fin').onclick=()=>{const partial=paired&&!!coachPairNext(A),doneItems=A.items.filter(it=>it.sets.some(s=>s.done)).map(it=>({...it,sets:it.sets.filter(s=>s.done)}));
+  if(partial){
+   if(!doneItems.length){if(!confirm('Нет выполненных подходов. Всё равно сохранить?'))return}
+   else if(!confirm('Сохранить только выполненные подходы? Программа останется на этой тренировке.'))return;
+   A.coachPairIncomplete=true;
+  }else if(!doneItems.length&&!confirm('Нет выполненных подходов. Всё равно сохранить?'))return;
   const snap=typeof healthSnap==='function'?healthSnap(A):null;A.end=snap?snap.end:Date.now();if(A.warm)A.warmDone=A.warm.c.filter(Boolean).length;delete A.warm;if(A.cool){A.coolDone=A.cool.c.filter(Boolean).length;delete A.cool}A.items=doneItems;
   if(snap&&typeof applyHealthFields==='function')applyHealthFields(A,summarizeHealth(snap,typeof healthProfile==='function'?healthProfile():{}));
-  delete A.hrSamples;delete A.starterMode;S.workouts.push(A);S.next=(A.dayIdx+1)%S.program.length;if(typeof blockOnFinished==='function')blockOnFinished(A);S.active=null;if(typeof hr!=='undefined')try{hr.disconnect()}catch(e){}save();if(typeof mzOnWorkoutFinished==='function')mzOnWorkoutFinished(A);stopTimer();clearInterval(durInt);toast('Тренировка сохранена 💪');go('history');if(typeof showWorkoutSummary==='function')showWorkoutSummary(A);else prSummary(A)}}
+  delete A.hrSamples;delete A.starterMode;delete A.coachPairs;delete A.coachPairReady;S.workouts.push(A);if(!partial){if(!coachMassId(A.blk)||A.blk===S.block?.id)S.next=(A.dayIdx+1)%S.program.length;if(typeof blockOnFinished==='function')blockOnFinished(A)}S.active=null;if(typeof hr!=='undefined')try{hr.disconnect()}catch(e){}save();if(typeof mzOnWorkoutFinished==='function')mzOnWorkoutFinished(A);stopTimer();clearInterval(durInt);toast('Тренировка сохранена 💪');go('history');if(typeof showWorkoutSummary==='function')showWorkoutSummary(A);else prSummary(A)}}
 function prNotes(A){const L=[];(A&&A.items||[]).forEach(it=>(it.sets||[]).forEach(s=>{if(s&&s.pr&&s.prInfo)L.push([exBy(it.exId).name,s.prInfo])}));
  const seen=new Set(),out=[];L.forEach(p=>{const k=p[0]+'\0'+(p[1].t||'');if(seen.has(k))return;seen.add(k);out.push(p)});return out}
 function prNotesHTML(L){if(!L||!L.length)return'';const t=L.length===1?'🏆 Новый рекорд':'🏆 Новые рекорды';
@@ -986,13 +1106,13 @@ function history(){$('#title').textContent='История';const y=calM.getFull
  const byDay={};S.workouts.forEach(w=>{const d=new Date(w.start);if(d.getFullYear()===y&&d.getMonth()===m)(byDay[d.getDate()]=byDay[d.getDate()]||[]).push(w)});
  app.innerHTML=`<div class="card"><div class="row"><button class="sm" id="pm">‹</button><b class="grow" style="text-align:center">${calM.toLocaleDateString(LOC,{month:'long',year:'numeric'})}</b><button class="sm" id="nm">›</button></div>
  <div class="cal" style="margin-top:10px">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>`<div class="h">${d}</div>`).join('')}${'<div></div>'.repeat(first)}${Array.from({length:n},(_,i)=>`<div class="${byDay[i+1]?'has':''}" data-day="${i+1}">${i+1}</div>`).join('')}</div></div>
- <h2>Все тренировки (${S.workouts.length})</h2>${S.workouts.slice().reverse().map(w=>`<button class="full card" style="text-align:left;height:auto;padding:12px" data-w="${esc(w.id)}"><b>${esc(historyLabel(w))}</b><br><span class="mut">${new Date(w.start).toLocaleDateString(LOC,{day:'numeric',month:'long',weekday:'short'})} · ${fmtT(Math.round(((w.end||w.start)-w.start)/60000))} ч · ${w.items.length} упр.${typeof historyKcalText==='function'?historyKcalText(w):''}</span></button>`).join('')||'<p class="mut">Пока пусто.</p>'}`;
+ <h2>Все тренировки (${S.workouts.length})</h2>${S.workouts.slice().reverse().map(w=>`<button class="full card" style="text-align:left;height:auto;padding:12px" data-w="${esc(w.id)}"><b>${esc(historyLabel(w))}</b>${w.coachPairIncomplete?'<span class="badge">Неполная тренировка</span>':''}<br><span class="mut">${new Date(w.start).toLocaleDateString(LOC,{day:'numeric',month:'long',weekday:'short'})} · ${fmtT(Math.round(((w.end||w.start)-w.start)/60000))} ч · ${w.items.length} упр.${typeof historyKcalText==='function'?historyKcalText(w):''}</span></button>`).join('')||'<p class="mut">Пока пусто.</p>'}`;
  $('#pm').onclick=()=>{calM.setMonth(m-1);history()};$('#nm').onclick=()=>{calM.setMonth(m+1);history()};
  app.querySelectorAll('[data-day]').forEach(d=>byDay[d.dataset.day]&&(d.onclick=()=>showW(byDay[d.dataset.day][0].id)));
  app.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>showW(b.dataset.w))}
 function showW(id){const w=S.workouts.find(x=>x.id===id),m=$('#modal');m.classList.remove('hidden');
  m.innerHTML=`<div class="sheet"><div class="row"><h2 class="grow" style="margin:0">${esc(historyLabel(w))}</h2><button id="mc">✕</button></div>
- <p class="mut">${new Date(w.start).toLocaleString(LOC)} · длительность ${fmtT(Math.round(((w.end||w.start)-w.start)/60000))} ч</p>
+ <p class="mut">${w.coachPairIncomplete?'<span class="badge">Неполная тренировка</span> ':''}${new Date(w.start).toLocaleString(LOC)} · длительность ${fmtT(Math.round(((w.end||w.start)-w.start)/60000))} ч</p>
  ${typeof healthDetailHTML==='function'?healthDetailHTML(w):''}
  ${w.items.map(it=>`<div class="card"><b>${esc(exBy(it.exId).name)}</b><br>${it.sets.map(s=>`<span class="badge ${s.pr?'pr':''}">${s.pr?'🏆 ':''}${esc(s.w)} × ${esc(s.r)}</span>`).join('')}</div>`).join('')}
  ${w.notes?`<div class="card"><b>Заметки</b><br>${esc(w.notes)}</div>`:''}<button class="danger full" id="wdel">Удалить тренировку</button></div>`;

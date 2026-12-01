@@ -72,7 +72,7 @@ let R2_ON=false;
 let R2_ACTIVE=['mass_nov_4_g_b36','mass_nov_4_b_nobar_b36','mass_nov_5_g_b35','mass_nov_6_g_b36','fit_nov_6_g_b36'];
 function r2On(id){return!!id&&R2_READY.includes(id)&&!R2_BLOCKED.includes(id)&&(R2_ON||R2_ACTIVE.includes(id))}
 function blockR2For(id){return r2On(id)?id+'_r2':id}
-function blockFilePath(id){return R2_OF[id]?('data/blocks/r2/'+id+'.json'):/^fit_gf_[bma]_[hg][234]_30i$/.test(id||'')?('data/blocks/coach30i/'+id+'.json'):/^str_coach_[nma]_[hg][234]_v1$/.test(id||'')?('data/blocks/coachstrength/'+id+'.json'):(typeof starterBaseId==='function'&&starterBaseId(id)!==id)?('data/blocks/shelf/'+id+'.json'):BLOCK_VARIANT_OF[id]?('data/blocks/variants/'+id+'.json'):('data/blocks/'+id+'.json')}
+function blockFilePath(id){return R2_OF[id]?('data/blocks/r2/'+id+'.json'):/^fit_gf_[bma]_[hg][234]_30i$/.test(id||'')?('data/blocks/coach30i/'+id+'.json'):/^str_coach_[nma]_[hg][234]_v1$/.test(id||'')?('data/blocks/coachstrength/'+id+'.json'):/^mass_coach_[nma]_[hg][234]_v1$/.test(id||'')?('data/blocks/coachmass/'+id+'.json'):(typeof starterBaseId==='function'&&starterBaseId(id)!==id)?('data/blocks/shelf/'+id+'.json'):BLOCK_VARIANT_OF[id]?('data/blocks/variants/'+id+'.json'):('data/blocks/'+id+'.json')}
 
 function fetchBlockFile(id){
   if(!/^[a-z0-9_]+$/.test(String(id||''))||typeof XMLHttpRequest==='undefined')return null;
@@ -548,6 +548,22 @@ function blockEstMin(d){
   if(base==null||now==null)return Math.round(d.est);
   return Math.max(1,Math.round(d.est+now-base));
 }
+// The workbook encodes one exercise ID per working-set occurrence, grouped in order.
+function coachPairOrder(items,groups){
+ if(!Array.isArray(items)||!items.length||!Array.isArray(groups)||!groups.length)return null;
+ const byId=new Map(items.map((it,i)=>[it.exId,i])),seen=new Map(),rows=[];
+ if(byId.size!==items.length)return null;
+ for(let g=0;g<groups.length;g++){
+  const seq=groups[g];if(!Array.isArray(seq)||new Set(seq).size<2)return null;
+  for(const id of seq){
+   const i=byId.get(id),old=seen.get(i);
+   if(i===undefined||old&&old.g!==g)return null;
+   const k=old?.n||0;seen.set(i,{g,n:k+1});rows.push({g,i,k});
+  }
+ }
+ if(!items.every((it,i)=>seen.get(i)?.n===(it.ns??it.sets)))return null;
+ return rows;
+}
 function planFromBlock(block,a){
   const b=unwrapBlock(block);
   const noBar=blockIdNoBar(b.id)||(b.place==='b'&&b.pullup_bar===false);
@@ -557,6 +573,7 @@ function planFromBlock(block,a){
     const wc=attachWarmCool(shell,w,dayIdx);
     const warn=[];
     const day={name:blockDayName(w),n:w.n!=null&&+w.n>0?+w.n:i+1,items:blockLimSwap((w.items||[]).map(itemFromBlock),a,warn)};
+    if(b.id==='mass_coach_a_h2_v1'&&coachPairOrder(day.items,w.coachPairs))day.coachPairs=w.coachPairs.map(seq=>seq.slice());
     if(w.deload)day.deload=1;  // tech-fix-1 GC-07: the block deload reaches auto-weight
     const rt=blockRirTarget(b,w);if(rt)day.rirTarget=rt;
     // tech-fix-2: warm-up / cool-down pass the same limitation check (ramp follows the replaced main lift)
@@ -628,7 +645,7 @@ function blockOnFinished(A){
   if(typeof S==='undefined'||!S||!S.block||!S.block.id)return;
   const b=getBlock(S.block.id);
   if(!b)return;
-  if(A&&(A.fromTemplate||A.dayName==='Своя тренировка'))return;
+  if(A&&(A.fromTemplate||A.dayName==='Своя тренировка'||(typeof coachMassId==='function'&&coachMassId(A.blk)&&A.blk!==S.block.id)))return;
   const planned=S.block.next|0;
   if(A&&A.dayIdx!=null&&A.dayIdx!==planned)return;
   finishBlockWorkout(S,b);

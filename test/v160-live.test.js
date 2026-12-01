@@ -145,7 +145,8 @@ test('7: signed in on a device without confirmed limitations → catalog pick as
   const c = boot({ state: { lang: 'ru', goal: 'mass', days: 3, next: 0, obDone: 1, workouts: [], custom: [], body: [] } });
   c.run('preview(CATALOG[0],"catalog")');
   assert.equal(c.run('view'), 'preview', 'not signed in: as before');
-  c.run('globalThis.confirm=()=>true;openQuestionnaire("catalog");$("#qgo").onclick()');
+  // Select a legacy frequency; the v179 2–4 day Mass routes require exact equipment confirmation.
+  c.run('globalThis.confirm=()=>true;openQuestionnaire("catalog");Q.days=5;$("#qgo").onclick()');
   assert.equal(c.run('view'),'preview');
   assert.notEqual(c.run('S.limSeen'),1,'preview must not silently confirm limitations');
   c.run('$("#pstart").onclick()');

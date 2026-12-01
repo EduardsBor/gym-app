@@ -23,7 +23,7 @@ function awAppId(t){return(typeof LEGACY_TO!=='undefined'&&LEGACY_TO[t])||t}
 function awPg(){return S.pg||(S.pg={})}
 function awLevel(){const l=S.prof&&S.prof.level;return PR_RIR[l]?l:'mid'}
 function awCls(id){return isCardio(id)?null:prCls(id)}
-function awLast(exId,skip){for(let i=S.workouts.length-1;i>=0;i--){const w=S.workouts[i];if(w.id===skip)continue;const it=w.items.find(x=>x.exId===exId);if(it&&it.sets.some(s=>s.done))return{w,it}}return null}
+function awLast(exId,skip){for(let i=S.workouts.length-1;i>=0;i--){const w=S.workouts[i];if(w.id===skip||w.coachPairIncomplete)continue;const it=w.items.find(x=>x.exId===exId);if(it&&it.sets.some(s=>s.done))return{w,it}}return null}
 function awHang(){let m=0;S.workouts.forEach(w=>w.items.forEach(it=>{if(it.exId==='dead-hang')it.sets.forEach(s=>{if(s.done&&+s.r>m)m=+s.r})}));return m}
 function awWork(sets){const L=sets.map(s=>+s.w).filter(x=>x>0);return L.length?Math.min(...L):null}
 const awFmt=x=>String(Math.round(x*100)/100);
@@ -99,7 +99,7 @@ function awPrev(it){it.awx=1;it.sug=null;const c0=awCls(it.exId);
  it.sets.forEach((x,j)=>{if(x.done||(x.w!==''&&x.w!=null&&!x.pf))return;const pv=L[j]||L[L.length-1];x.w=pv.w;x.r=pv.r;x.pf=true})}
 // tech-fix-1 GC-07: a deload workout of the program block is a deload for auto-weight (not a premium switch: it is the program).
 // awDeload: blocks with their own deload workouts get no calendar deload on top.
-function awStart(){const A=S.active;if(!A)return;const dc=awDayCtx();
+function awStart(){const A=S.active;if(!A||coachMassId(A.blk))return;const dc=awDayCtx();
  // tech-fix-2: awDeload runs first (it closes a calendar deload in a block with own deloads), then the block deload wins.
  const cal=awCan('deload')?awDeload(!!(dc&&dc.blockHasDeload)):null;const dl=dc&&dc.deload?'block':cal;A.dl=dl||null;
  A.items.forEach(it=>awApply(it,dl));save()}
@@ -124,15 +124,15 @@ function awSugHTML(it,i){const s=it.sug||{},c=awCls(it.exId);if(!c)return'';cons
  // Old it.pain flags in history stay as they are (progression still reads them); nothing new can set them.
  return L.length?`<div class="awsug mut" style="font-size:13px;margin:4px 0">${L.join('<br>')}</div>`:''}
 function awDecorate(){const A=S.active;if(!A)return;let ch=false;
- A.items.forEach(it=>{const c=awCls(it.exId);if(!c)return;if((!it.awx&&!it.sets.some(s=>s.done))||(it.sug&&it.sug.ex!==it.exId)){awApply(it,A.dl);ch=true}});
+ if(!coachMassId(A.blk))A.items.forEach(it=>{const c=awCls(it.exId);if(!c)return;if((!it.awx&&!it.sets.some(s=>s.done))||(it.sug&&it.sug.ex!==it.exId)){awApply(it,A.dl);ch=true}});
  if(ch){save();return workoutView()}
  const first=app.querySelector('[data-rm]');
  if(first&&first.closest){const fc=first.closest('.card');let b='';
   if(A.dl)b=`<div class="card awdl"><b>🔋 Разгрузочная неделя</b><br><span class="mut"><span>${A.dl==='early'?'Подходов вдвое меньше, вес −10 %.':A.dl==='block'?'Разгрузка по программе: подходов меньше (уже в плане), вес тот же.':'Каждые 6 недель: подходов вдвое меньше, вес тот же.'}</span> <span>Запас +2 повтора. Результаты этой недели не меняют прогрессию.</span></span></div>`;
-  else if(awCan('deload')&&awOn()&&awEarly()&&!A.items.some(it=>it.sets.some(s=>s.done)))b=`<div class="card awdl"><span class="mut">Тяжело восстанавливаться или вес давно не растёт? Можно начать разгрузочную неделю.</span><button class="sm full" id="awdl" style="margin-top:6px">🔋 Начать разгрузку</button></div>`;
+  else if(!coachMassId(A.blk)&&awCan('deload')&&awOn()&&awEarly()&&!A.items.some(it=>it.sets.some(s=>s.done)))b=`<div class="card awdl"><span class="mut">Тяжело восстанавливаться или вес давно не растёт? Можно начать разгрузочную неделю.</span><button class="sm full" id="awdl" style="margin-top:6px">🔋 Начать разгрузку</button></div>`;
   const lw=typeof blockLimWarnHTML==='function'&&S.program?blockLimWarnHTML(S.program[A.dayIdx]):'';if(lw)b=(b||'')+`<div class="card">${lw}</div>`;
   if(b)fc.insertAdjacentHTML('beforebegin',b)}
- A.items.forEach((it,i)=>{const rm=app.querySelector(`[data-rm="${i}"]`);if(!rm||!rm.closest)return;const card=rm.closest('.card');if(!card)return;
+ if(!coachMassId(A.blk))A.items.forEach((it,i)=>{const rm=app.querySelector(`[data-rm="${i}"]`);if(!rm||!rm.closest)return;const card=rm.closest('.card');if(!card)return;
   const c=awCls(it.exId);if(!c)return;
   const goal=card.querySelector('.mut');if(goal)goal.insertAdjacentHTML('afterend',awSugHTML(it,i))});
  app.querySelectorAll('[data-awlad]').forEach(b=>b.onclick=()=>{if(awLadderSwap(A,+b.dataset.awlad))workoutView()});
@@ -163,7 +163,7 @@ function awDownSwap(A,i){const it=A&&A.items[i];if(!it)return false;const from=i
 const _awWV=workoutView;workoutView=function(){_awWV();awDecorate()};
 
 // After a workout is saved: update per-exercise state; the saved workout itself is not changed
-function awFinish(W){const P=awPg(),lim=(S.prof&&S.prof.lim)||[],hang=awHang();
+function awFinish(W){if(W.coachPairIncomplete)return;const P=awPg(),lim=(S.prof&&S.prof.lim)||[],hang=awHang();
  W.items.forEach(it=>{const c=awCls(it.exId);if(!c)return;
   // tech-fix-2.2: stopped for a limitation (limStop: «Остановить», or the source of «Заменить остаток») → S.pg of this exercise
   // stays as it was (no success, no miss); a replacement (limFrom) counts for its own exId only when all its sets are done.

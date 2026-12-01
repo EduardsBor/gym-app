@@ -180,6 +180,7 @@ function lgStartWith(i,fn){
 function lgStartFix(i){lgStartWith(i,lgApplyDay)}
 function lgStartKeep(i){lgStartWith(i,lgAckDay)}
 if(typeof startW==='function'){const _lgSW=startW;startW=function(i){
+  if(S?.block?.id==='mass_coach_a_h2_v1')return _lgSW(i);
   if(!LG_GO&&!(typeof S!=='undefined'&&S&&S.active)){const day=S.program&&S.program[i];const r=day&&lgAuditDay(day);if(r){lgStartModal(i,r);return}}
   return _lgSW(i)}}
 
@@ -188,7 +189,7 @@ function lgAuditActive(){const A=typeof S!=='undefined'&&S&&S.active;if(!A)retur
 // Partly done item: done sets keep their exId / weights; 'stop' drops the remaining sets, 'split' moves them into a new
 // item with the safe replacement (swap → split, remove → stop for a partly done item).
 function lgActiveFix(k,mode){
-  const A=S.active;if(!A)return false;const L=lgAuditActive();const x=L.find(y=>y.i===k);if(!x)return false;const it=A.items[k];
+  const A=S.active;if(!A||coachPaired(A))return false;const L=lgAuditActive();const x=L.find(y=>y.i===k);if(!x)return false;const it=A.items[k];
   if(x.partial&&mode!=='keep'){
     const done=it.sets.filter(s=>s&&s.done),left=it.sets.length-done.length;
     if(x.to&&(mode==='split'||mode==='swap')){
@@ -211,7 +212,7 @@ ${L.map(x=>x.partial?`<div class="row" style="margin:4px 0;flex-wrap:wrap"><span
   :`<div class="row" style="margin:4px 0;flex-wrap:wrap"><span class="grow"><b>${E(lgName(x.exId))}</b>${x.to?` → ${E(lgName(x.to))}`:` — <span>безопасной замены нет</span>`}</span>${x.to?`<button class="sm" data-lgaw="${x.i}">Заменить</button>`:`<button class="sm" data-lgar="${x.i}">Убрать</button>`}<button class="sm" data-lgak="${x.i}">Оставить</button></div>`).join('')}
 ${L.some(x=>x.partial)?'<p class="mut" style="margin:6px 0 0;font-size:13px"><span>Выполненные подходы и веса сохраняются.</span></p>':''}</div>`}
 if(typeof workoutView==='function'){const _lgWV=workoutView;workoutView=function(){const r=_lgWV.apply(this,arguments);
-  try{const L=lgAuditActive();if(L.length&&typeof app!=='undefined'&&app&&app.insertAdjacentHTML&&!(app.querySelector&&app.querySelector('#lgaw'))){app.insertAdjacentHTML('afterbegin',lgActiveHTML(L));
+  try{const L=coachPaired(S.active)?[]:lgAuditActive();if(L.length&&typeof app!=='undefined'&&app&&app.insertAdjacentHTML&&!(app.querySelector&&app.querySelector('#lgaw'))){app.insertAdjacentHTML('afterbegin',lgActiveHTML(L));
     app.querySelectorAll('[data-lgaw]').forEach(b=>b.onclick=()=>{lgActiveFix(+b.dataset.lgaw,'swap');workoutView()});
     app.querySelectorAll('[data-lgar]').forEach(b=>b.onclick=()=>{lgActiveFix(+b.dataset.lgar,'remove');workoutView()});
     app.querySelectorAll('[data-lgas]').forEach(b=>b.onclick=()=>{lgActiveFix(+b.dataset.lgas,'split');workoutView()});

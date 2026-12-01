@@ -27,6 +27,7 @@ function exDose(t){t=String(t||'');let sets=1,m=/^(\d+)\s*×\s*(.*)$/.exec(t);if
 function exHoldClock(s){s=Math.max(0,Math.round(+s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 function exHoldSec(e,inf){if(e?.r?.included)return 0;inf=inf||(e&&exInfo(e));if(!inf)return 0;
  if(inf.unit==='min'){const n=exHi(inf.rng);return n?n*60:0}if(inf.unit==='sec')return exHi(inf.rng);
+ if(e?.r?.coachRepDose)return 0;
  if(e&&e.r){const ds=exDose([e.r.d,e.r.x,e.r.c].filter(Boolean).join(' '));if(ds.unit==='min')return exHi(ds.val)*60;if(ds.unit==='sec')return exHi(ds.val)}return 0}
 function exHkey(e){return e?e.src+':' +e.i+':' +(e.id||''):''}
 function exHoldLeft(h){if(!h||!h.dur)return 0;if(h.paused)return Math.max(0,Math.round(+h.left||0));if(!h.endAt)return h.dur;return Math.max(0,Math.ceil((h.endAt-Date.now())/1000))}
@@ -79,19 +80,20 @@ function exInfo(e){const{A}=exDay();
   const rng=it.min==it.max?String(it.min):it.min+'–'+it.max,side=it.perSide===true?'на каждую сторону':exSide(e.id,'');
   // v160 (task 6): a hold added by hand / from an old plan has no it.sec — plank, towel-iso-curl are still seconds
   const sec=!c&&(!!it.sec||(typeof isSecEx==='function'&&isSecEx(e.id)));
-  return{rng,cap:c?'Минут':coachDoseCycles(it)?'Циклы':sec?(side?'Секунд '+side:'Секунд'):(side?'Повторов '+side:'Повторов'),rest:c?0:((typeof S!=='undefined'&&S.restOverride)||+it.rest||0),done,plan,noW:exNoW(e.id,it),unit:c?'min':sec?'sec':coachDoseCycles(it)?'cycles':'reps'}}
- const authored=e.src==='w'&&e.r.coachRepDose;
+  return{rng,cap:c?'Минут':coachDoseCycles(it)?'Циклы':sec?(side?'Секунд '+side:'Секунд'):(side?'Повторов '+side:'Повторов'),rest:c?0:((coachPaired(A)?0:S.restOverride)||+it.rest||0),done,plan,noW:exNoW(e.id,it),unit:c?'min':sec?'sec':coachDoseCycles(it)?'cycles':'reps'}}
+ const authored=e.r.coachRepDose;
  if(authored){
-  const box=A&&A.warm;
+  const box=A&&(e.src==='w'?A.warm:A.cool);
   const done=box?Math.min(authored.sets,(box.n&&box.n[e.i])||(box.c&&box.c[e.i]?authored.sets:0)):0;
   return{rng:authored.min===authored.max?String(authored.min):authored.min+'–'+authored.max,
-   cap:'Повторов'+(authored.perSide?' на каждую сторону':''),rest:authored.rest,done,plan:authored.sets,noW:true,unit:'reps',dose:e.r.d};
+   cap:(authored.sec?'Секунд':'Повторов')+(authored.perSide?' на каждую сторону':''),rest:authored.rest,done,plan:authored.sets,noW:true,unit:authored.sec?'sec':'reps',dose:e.r.d};
  }
  let ds=exDose(e.r.d);if((ds.unit==='reps'||!ds.val)&&e.r&&!e.r.included){const ds2=exDose([e.r.d,e.r.x,e.r.c].filter(Boolean).join(' '));if(ds2.unit!=='reps'&&ds2.val)ds={sets:ds.sets||ds2.sets,val:ds2.val,unit:ds2.unit}}
  const box=A&&(e.src==='w'?A.warm:A.cool),side=exSide(e.id,e.r.d);
  const done=box?((box.n&&box.n[e.i])||(box.c&&box.c[e.i]?ds.sets:0)):0;
  return{rng:ds.val||'—',cap:(ds.unit==='min'?'Минут':ds.unit==='sec'?'Секунд':'Повторов')+(side?' '+side:''),rest:e.src==='w'?EX_WU_REST:EX_CD_REST,done,plan:ds.sets,noW:true,unit:ds.unit,dose:e.r.d}}
 function exRecW(e){if(e.src!=='m')return'';const it=e.it;if(exNoW(e.id,it))return'';const A=S.active;
+ if(coachMassId(A?.blk||S.block?.id)&&(A?A.dl==='block':exDay().d?.deload))return '';
  let w=null;if(A&&it.sug&&it.sug.weight!=null)w=it.sug.weight;
  if(w==null&&typeof awSuggest==='function'&&!A){try{const s=awSuggest({exId:it.exId,ns:it.sets,min:it.min,max:it.max,sets:[]},null);if(s&&s.weight!=null)w=s.weight}catch(x){}}
  if(w==null){const l=lastSets(e.id,A&&A.id);if(l&&l.length)w=Math.max(...l.map(s=>+s.w||0))||null}
@@ -124,7 +126,7 @@ function exLeave(toFinish){
 }
 if(typeof addEventListener==='function')addEventListener('popstate',()=>{if(view==='ex'&&EXS)exBack()});
 function exStop(){clearInterval(exInt);exInt=null;const v=app&&app.querySelector&&app.querySelector('#exv video.a3d');if(v&&typeof stopAnim==='function')stopAnim(v)}
-function exStart(){const{sel}=exDay();if(S.active)return;startW(sel);const L=exList();let p=L.findIndex(e=>e.src===EXS.src&&e.id===EXS.id);if(p<0)p=Math.min(EXS.pos,L.length-1);EXS.pos=p;EXS.src=L[p].src;EXS.i=L[p].i;view='ex';exView()}
+function exStart(){const{sel}=exDay();if(S.active)return;startW(sel);if(!S.active||!EXS)return;const L=exList();let p=L.findIndex(e=>e.src===EXS.src&&e.id===EXS.id);if(p<0)p=Math.min(EXS.pos,L.length-1);EXS.pos=p;EXS.src=L[p].src;EXS.i=L[p].i;view='ex';exView()}
 function exDraft(e){const drafts=EXS.drafts||(EXS.drafts=Object.create(null)),key=exHkey(e);return drafts[key]||(drafts[key]={})}
 function exCancelAdvance(){
  if(!EX_ADVANCE)return;
@@ -178,10 +180,12 @@ function exLog(allowAdvance=true,timedDose=null){const num=v=>v===''?'':+String(
  if(!S.active)exStart();const A=S.active,L=exList(),e=EXS&&L[EXS.pos];if(!A||!e)return;
  if(S.exHold){S.exHold=null}
  let advance=false;
+ const paired=coachPaired(A);
  if(e.src==='m'){const it=A.items[e.i],noW=exNoW(e.id,it),draft=exDraft(e);
-  let k=it.sets.findIndex(s=>!s.done);if(k<0){const l=it.sets[it.sets.length-1]||{w:'',r:''};it.sets.push({w:l.w,r:l.r,done:false});k=it.sets.length-1}
+  let k=it.sets.findIndex(s=>!s.done);if(paired&&!coachPairCanLog(A,e.i,k))return;
+  if(k<0){const l=it.sets[it.sets.length-1]||{w:'',r:''};it.sets.push({w:l.w,r:l.r,done:false});k=it.sets.length-1}
   const s=it.sets[k];if(!noW&&wv!=='')s.w=wv;else if(noW&&s.w==='')s.w=0;if(timedDose!=null)s.r=timedDose;else if(rv!=='')s.r=rv;else{const sec=exHoldSec(e),inf=exInfo(e);if(sec)s.r=inf.unit==='min'?Math.round(sec/60):sec}
-  setDone(it,k);
+  if(setDone(it,k)===false)return;
   if(s.done){if(draft.cm)s.cm=draft.cm.slice(0,200);delete EXS.drafts[exHkey(e)];
     // Only a newly recorded prescribed working set can finish the prescription.
     // An added bonus set, missing prescription, or unchecked earlier prescribed set cannot advance it.
@@ -191,24 +195,25 @@ function exLog(allowAdvance=true,timedDose=null){const num=v=>v===''?'':+String(
  }else{const box=e.src==='w'?A.warm:A.cool;if(!box)return;const inf=exInfo(e);box.n=box.n||[];box.n[e.i]=(box.n[e.i]||0)+1;if(box.n[e.i]>=inf.plan)box.c[e.i]=true;startTimer(inf.rest)}
  const saved=save();
  // A saved prescription shows the next page before moving; rest and manual Finish stay independent.
- exView();if(saved&&advance&&allowAdvance)exQueueAdvance()}
+ exView();if(saved&&advance&&allowAdvance&&!paired)exQueueAdvance()}
 function exView(){exCancelAdvance();exStop();const L=exList();if(!EXS||!L.length){view='today';return render()}
  if(EXS.pos>=L.length)EXS.pos=L.length-1;const e=L[EXS.pos];EXS.src=e.src;EXS.i=e.i;EXS.id=e.id;const A=S.active,inf=exInfo(e),id=e.id,ex=id?exBy(id):{name:e.r.n,group:''};
  const grp=e.src==='w'?'Разминка':e.src==='c'?'Заминка':ex.group,name=e.src==='m'?ex.name:e.r.n,it=e.src==='m'?(A?A.items[e.i]:e.it):null,holdSec=exHoldSec(e,inf),holdOn=holdSec>0&&!(inf.plan&&inf.done>=inf.plan);
  EXS.last=L.length-1;
- const canShowFinish=A&&EXS.pos===EXS.last&&A.items.some(x=>x.sets.some(s=>s.done));
+ const paired=coachPaired(A),canShowFinish=A&&EXS.pos===EXS.last&&A.items.some(x=>x.sets.some(s=>s.done));
  const finishHTML=canShowFinish?'<button class="full" id="exfinish" style="margin:4px 0 8px">К завершению тренировки</button>':'';
  const draft=exDraft(e);
  const nx=A&&it?(it.sets.find(s=>!s.done)||it.sets[it.sets.length-1]||{}):(()=>{const l=e.src==='m'?lastSets(id,null,it?.doseUnit):null;return l?l[0]:{w:'',r:it?it.max:''}})();
  $('#title').textContent='Упражнение';
  app.innerHTML=`<div class="exhead row"><button class="sm" id="exback" aria-label="Назад">←</button><b class="grow">${(()=>{const sec=L.filter(x=>x.src===e.src);return(sec.indexOf(e)+1)+'/'+sec.length})()} <span>${esc(grp)}</span></b>${A?'':'<button class="pri sm exgo" id="exgo" aria-label="Начать тренировку">Начать тренировку</button>'}</div>
  <div class="exvid" id="exv">${id&&typeof animMedia==='function'?animMedia(id)||'<div class="exnov mut">Видео пока нет</div>':'<div class="exnov mut">Видео пока нет</div>'}</div>
- <div class="exacts">${e.src==='m'&&starterSwapAvailable(id,starterSessionContext(A),it)?'<button class="exlab" id="exsw" aria-label="Заменить упражнение"><span aria-hidden="true">⇄ </span>Заменить упражнение</button>':''}${id&&TECH[id]?`<button class="exlab" data-ti="${id}" aria-label="Техника упражнения"><span aria-hidden="true">ⓘ </span>Техника упражнения</button>`:''}</div>
- <h2 class="exname">${esc(name)}</h2>${e.src==='m'?strengthLeadInHTML(it):''}${e.src==='m'&&it?.shelfEffort?`<p class="mut">${esc(catalogT(it.shelfEffort))}</p>`:''}
+ <div class="exacts">${e.src==='m'&&!paired&&starterSwapAvailable(id,starterSessionContext(A),it)?'<button class="exlab" id="exsw" aria-label="Заменить упражнение"><span aria-hidden="true">⇄ </span>Заменить упражнение</button>':''}${id&&TECH[id]?`<button class="exlab" data-ti="${id}" aria-label="Техника упражнения"><span aria-hidden="true">ⓘ </span>Техника упражнения</button>`:''}</div>
+ <h2 class="exname">${esc(name)}</h2>${e.src==='m'&&!paired?strengthLeadInHTML(it):''}${e.src==='m'&&it?.shelfEffort?`<p class="mut">${esc(catalogT(it.shelfEffort))}</p>`:''}
  ${e.src==='m'&&(it?.shelfAssist||it?.shelfNote)?`<p class="mut">${esc(catalogT(it.shelfAssist?SHELF_PULL_HELP:it.shelfNote))}</p>`:''}${e.src==='m'?(()=>{const r=exRecW(e);return r?`<div class="mut exrec"><span>${r}</span><button class="linkb" id="exrwi" aria-label="Как считается вес">ⓘ</button></div>`:''})():(()=>{const dose=String(inf.dose||'').trim(),x=e.r&&e.r.x?String(e.r.x).trim():'',cap=e.r&&e.r.c?String(e.r.c).trim():'',doseOk=!!(dose&&!/^[·•.,;:\-–—\s]+$/.test(dose));const rec=doseOk||x?`<div class="mut exrec">${doseOk?`<span>${esc(dose)}</span>`:''}${doseOk&&x?' · ':''}${x?`<span>${esc(x)}</span>`:''}</div>`:'';return rec+(cap?`<p class="mut excap">${esc(cap)}</p>`:'')})()}
  <div class="excircs"><div class="excirc" id="exhc"><b id="${holdSec?'exht':'exrng'}">${holdSec?exHoldClock(holdSec):esc(inf.rng)}</b><span>${esc(holdSec?(exHoldPaired(e)?inf.cap:inf.unit==='sec'?'Секунд':'Минут'):inf.cap)}</span></div><div class="exrestw"><button class="excirc" id="exrest" ${inf.rest?'':'disabled'}><b id="exrt">${inf.rest?exClock(inf.rest):'—'}</b><span>Отдых</span></button></div><div class="excirc ${inf.plan&&inf.done>=inf.plan?'exdone':''}" id="exsets"><b>${inf.done}/${inf.plan}</b><span>Подходов выполнено</span></div></div>
+ ${paired&&e.src==='m'?coachPairPanel(A):''}
  <div class="exadvance" id="exadvance" hidden><span id="exadvance-label" role="status" aria-atomic="true"></span><b id="exadvance-count" aria-hidden="true">3</b></div>
- ${holdOn?`<button class="pri exadd" id="exhold" aria-label="Пуск">Пуск</button>`:''}${e.src==='m'?`<button class="${holdOn?'full':'pri'} exadd" id="exadd" ${it?.perSide===true?`aria-label="Записать обе стороны">Записать обе стороны</button>`:`aria-label="Записать подход">Записать подход</button>`}${finishHTML}<div class="exlog row">${inf.noW?'':`<label class="grow">Килограммы<input id="exw" type="number" inputmode="decimal" step="0.5" value="${esc(draft.w??nx.w??'')}"></label>`}<label class="grow">${inf.unit==='min'?'Минуты':inf.unit==='sec'?'Секунды':inf.unit==='cycles'?'Циклы':'Повторы'}<input id="exr" type="number" inputmode="numeric" value="${esc(draft.r??nx.r??'')}"></label></div>
+ ${holdOn?`<button class="pri exadd" id="exhold" aria-label="Пуск">Пуск</button>`:''}${e.src==='m'?`<button class="${holdOn?'full':'pri'} exadd" id="exadd"${paired&&!coachPairCanLog(A,e.i,it.sets.findIndex(s=>!s.done))?' disabled':''} ${it?.perSide===true?`aria-label="Записать обе стороны">Записать обе стороны</button>`:`aria-label="Записать подход">Записать подход</button>`}${finishHTML}<div class="exlog row">${inf.noW?'':`<label class="grow">Килограммы<input id="exw" type="number" inputmode="decimal" step="0.5" value="${esc(draft.w??nx.w??'')}"></label>`}<label class="grow">${inf.unit==='min'?'Минуты':inf.unit==='sec'?'Секунды':inf.unit==='cycles'?'Циклы':'Повторы'}<input id="exr" type="number" inputmode="numeric" value="${esc(draft.r??nx.r??'')}"></label></div>
  <button class="linkb" id="excm">${draft.cm?'✎ '+esc(draft.cm):'Добавить комментарий к подходу'}</button>`:`<button class="${holdOn?'full':'pri'} full" id="exadd" style="margin-top:12px"><span>Подход выполнен</span></button>${finishHTML}`}
  ${e.src==='m'&&A&&it.sets.some(s=>s.done)?`<h3 style="margin-top:14px">Сегодня</h3>${it.sets.filter(s=>s.done).map((s,k)=>`<div class="li"><span class="mut">${k+1}</span><span class="grow">${esc((+s.w?s.w+' кг × ':'')+s.r)}</span>${s.cm?`<span class="mut">${esc(s.cm)}</span>`:''}</div>`).join('')}`:''}
  ${id?`<h3 style="margin-top:14px">История</h3>${exHistHTML(id)}`:''}
@@ -216,6 +221,7 @@ function exView(){exCancelAdvance();exStop();const L=exList();if(!EXS||!L.length
  const v=app.querySelector('#exv video.a3d');if(v&&typeof startAnim==='function')startAnim(v);
  $('#exback').onclick=()=>exLeave(false);const g=$('#exgo');if(g)g.onclick=exStart;
  const finish=$('#exfinish');if(finish)finish.onclick=()=>exLeave(true);
+ coachPairBind(A,true);
  $('#exadd').onclick=()=>exLog();const hb=$('#exhold');if(hb)hb.onclick=exHoldToggle;const ri=$('#exrwi');if(ri)ri.onclick=()=>toast('Вес — из авто-веса программы и твоих прошлых подходов');const rb=$('#exrest');if(rb)rb.onclick=()=>{if(inf.rest)startTimer(inf.rest)};
  const cm=$('#excm');if(cm)cm.onclick=()=>{const t=prompt('Комментарий к подходу',draft.cm||'');if(t!=null){draft.cm=String(t).trim();exView()}};
  const w=$('#exw'),r=$('#exr');if(w)w.oninput=()=>{draft.w=w.value};if(r)r.oninput=()=>{draft.r=r.value};
