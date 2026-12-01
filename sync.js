@@ -65,7 +65,8 @@
   // Отпечаток программы: по его изменению ставим отдельную метку времени progAt,
   // чтобы правка настроек на одном устройстве не затирала новую программу с другого.
   function progSigOf(){try{return JSON.stringify([S.program||null,S.prof||null,S.progName||null,S.block||null])}catch(e){return ''}}
-  let progSig=progSigOf();
+  let progSig=progSigOf(),lastNext=S.next;
+  function rememberPlan(){progSig=progSigOf();lastNext=S.next}
   // Локальные данные принадлежат другому аккаунту (вход сменили на этом устройстве).
   function foreignData(){return !!(user&&S.ownerUid&&S.ownerUid!==user.id&&hasLocalData())}
   function adoptLS(){
@@ -258,6 +259,17 @@
     // Программа сравнивается по своей метке progAt; если её нет ни там, ни там — по общей updatedAt, как раньше.
     const blkL=S.block,blkR=R.block;
     const progLocal=(S.progAt||R.progAt)?(S.progAt||0)>=(R.progAt||0):localNewer;
+    // A settings-only save must not undo an offline workout. Conversely, an
+    // offline workout in an old ordinary plan must not replace a new assignment.
+    let cursorLocal=localNewer;
+    if(S.nextAt||R.nextAt){
+      if(planIdentity(S)!==planIdentity(R)) cursorLocal=progLocal;
+      else if((S.nextAt||0)!==(R.nextAt||0)) cursorLocal=(S.nextAt||0)>(R.nextAt||0);
+    }
+    let cursor=cursorLocal?S:R;
+    if(cursor.next===undefined) cursor=cursorLocal?R:S;
+    if(cursor.next!==undefined) S.next=cursor.next;
+    if(cursor.nextAt) S.nextAt=cursor.nextAt; else delete S.nextAt;
     ['program','progName','why','prof','goal','days','block'].forEach(k=>{
       const v=progLocal?(S[k]!==undefined?S[k]:R[k]):(R[k]!==undefined?R[k]:S[k]);
       if(v!==undefined) S[k]=v;
@@ -267,7 +279,7 @@
     {const B=S.block,O=B===blkL?blkR:blkL,oPa=O&&+O.passAt,n=Array.isArray(S.program)?S.program.length:0;
       if(B&&typeof B==='object'&&!(+B.passAt>0)&&O&&O.id===B.id&&oPa>0&&(B.next|0)>=(O.next|0)&&!(S.workouts||[]).some(w=>w&&w.dayIdx===n-1&&(+w.start||0)>=oPa)) B.passAt=oPa}
     const pa=Math.max(S.progAt||0,R.progAt||0);if(pa) S.progAt=pa;
-    ['next','lang','sound','wake','autoW','restOverride','consentAnalytics','obDone','obOffer','schema','v','weightAsked','ageAsked'].forEach(k=>{
+    ['lang','sound','wake','autoW','restOverride','consentAnalytics','obDone','obOffer','schema','v','weightAsked','ageAsked'].forEach(k=>{
       const v=pick(k);if(v!==undefined) S[k]=v;
     });
     applyHealthConsent(locCons,locRev,R.consentHealth,R.healthConsentRevokedAt);
@@ -425,6 +437,11 @@
     // Only acknowledge the snapshot that was actually uploaded, not a save made while upsert was in flight.
     if(localRevision===revision) S.syncPending=!!up.trimmed;
     persistLocal();
+    if(restoredProgressOwner===uid){
+      restoredProgressOwner=null;
+      await idb.clearPendingProgress(uid).catch(()=>{});
+      if(!sameSession(uid,seq)) return;
+    }
     if(up.trimmed) toastTrimmedCopy();
     lastAt=uploadedAt;
   }
@@ -472,7 +489,7 @@
         if(newer.length){const have=new Set((S[lk]||[]).map(x=>x&&x[idk]));newer.forEach(x=>{if(!have.has(x[idk])){(S[lk]=S[lk]||[]).push(x);have.add(x[idk]);keptN++}})}};
       mark('workouts','deletedWorkouts','id','workouts');mark('custom','deletedCustom','id','custom');mark('templates','deletedTemplates','id','templates');mark('eqProfiles','deletedEqProfiles','id','eq');
       if(S.consentHealth&&S.replaceBody) mark('body','deletedBody','id','body');
-      delete S.replacePending;delete S.replaceBody;S.updatedAt=Date.now();S.progAt=Date.now();progSig=progSigOf();persistLocal();
+      delete S.replacePending;delete S.replaceBody;S.updatedAt=Date.now();S.progAt=Date.now();S.nextAt=S.progAt;rememberPlan();persistLocal();
       if(keptN&&typeof toast==='function')toast('Оставлены записи с другого устройства, сделанные после этой копии.');
       await pushNow();return;
     }
@@ -484,7 +501,7 @@
     // GC-167b: the device data is this account's from here on (the guarded cases returned above) — bind it BEFORE the first save,
     // otherwise the account history is written once without an owner and the next save isolates it as a «guest» copy.
     if(S.ownerUid!==uid) S.ownerUid=uid;
-    progSig=progSigOf(); // программа из облака — не «локальная правка», метку progAt не трогаем
+    rememberPlan(); // программа из облака — не «локальная правка», метку progAt не трогаем
     await restoreOwnedHistory(uid,seq);
     if(!sameSession(uid,seq)) return;
     persistLocal();
@@ -532,11 +549,35 @@
     localRevision++;
     S.updatedAt=Date.now();
   }
+  // Keep the offline prescription private to its owner until a successful upload.
+  // A later plan selection or a restarted block on the second device wins.
+  let restoredProgressOwner=null;
+  function planIdentity(state){
+    if(state.block&&state.block.id) return JSON.stringify([state.block.id,state.block.passAt||0]);
+    if(!Array.isArray(state.program)) return null;
+    return JSON.stringify([state.progName,state.program.map(d=>[d?.name,Array.isArray(d?.items)?d.items.map(it=>it?.exId):[]])]);
+  }
+  async function restorePendingProgress(uid,seq){
+    if(typeof indexedDB==='undefined'||typeof idb==='undefined'||!idb.getPendingProgress) return;
+    const saved=await idb.getPendingProgress(uid).catch(()=>null);
+    if(!saved||!sameSession(uid,seq)||S.ownerUid!==uid) return;
+    S.pg=mergePg(saved.pg,S.pg);
+    if(saved.plan!==null&&saved.plan===planIdentity(S)&&saved.nextAt>=(S.nextAt||S.progAt||0)){
+      S.next=saved.next;
+      S.nextAt=saved.nextAt;
+      if(S.block&&saved.blockNext!=null) S.block.next=saved.blockNext;
+      if(S.block) S.progAt=Math.max(S.progAt||0,saved.progAt||0);
+    }
+    rememberPlan();
+    restoredProgressOwner=uid;
+    markPending();
+  }
   async function restoreOwnedHistory(uid,seq){
     if(typeof histWrite!=='function') return;
     const before=S.workouts;
     try{await histWrite(before,uid)}catch(e){return}
     if(sameSession(uid,seq)&&S.workouts!==before) markPending();
+    if(sameSession(uid,seq)) await restorePendingProgress(uid,seq);
   }
   function schedule(){
     if(!user||syncHold>0) return;
@@ -545,7 +586,10 @@
   }
   window.mzBeforeSave=function(){
     if(user?!foreignData():S.ownerUid&&storedSession()) markPending();
-    const sg=progSigOf();if(sg!==progSig){progSig=sg;S.progAt=Date.now()}
+    const sg=progSigOf();
+    if(sg!==progSig||lastNext!==S.next) S.nextAt=Math.max(Date.now(),(Number(S.nextAt)||0)+1);
+    if(sg!==progSig){progSig=sg;S.progAt=Math.max(Date.now(),(Number(S.progAt)||0)+1)}
+    lastNext=S.next;
   };
   window.mzOnSave=function(){
     if(S.obDone&&!S._azOb){S._azOb=1;persistLocal();mzTrack('onboarding_done')}
@@ -637,6 +681,9 @@
     try{if(typeof histWrite==='function') await histWrite(Array.isArray(S.workouts)?S.workouts:[],S.ownerUid)}catch(e){}
     if(!sameSession(uid,seq)) return;
     if(S.workouts!==before) markPending();
+    await restorePendingProgress(uid,seq);
+    if(!sameSession(uid,seq)) return;
+    rememberPlan();
     persistLocal();
     if(!data||S.syncPending) await pushNow();
     else {lastAt=S.updatedAt||Date.now();status='ok'}
@@ -711,9 +758,13 @@
     if(foreignData()){
       try{
         // If the last local save reached only localStorage, do not switch owners before securing its history in IndexedDB.
-        if(hasUnsyncedWorkouts()&&S.workouts&&S.workouts.length&&
-          !(typeof histWrite==='function'&&await histWrite(S.workouts,S.ownerUid)))
-          throw new Error('Не удалось сохранить локальную историю предыдущего аккаунта');
+        if(hasUnsyncedWorkouts()&&S.workouts&&S.workouts.length){
+          const owner=S.ownerUid;
+          if(!(typeof histWrite==='function'&&await histWrite(S.workouts,owner)))
+            throw new Error('Не удалось сохранить локальную историю предыдущего аккаунта');
+          await idb.putPendingProgress(owner,{plan:planIdentity(S),next:S.next,blockNext:S.block?.next,
+            nextAt:S.nextAt||S.updatedAt||0,progAt:S.progAt,pg:S.pg});
+        }
         await clearBodyPhotos();await adoptAccountFromCloud();
       }
       catch(e){const why=friendly(e);await finishLogout(false,false,true);toast('Не удалось загрузить данные аккаунта: '+why);return}
@@ -780,6 +831,7 @@
   async function finishLogout(clearLocal,wipeLocal=false,localOnly=false){
     clearTimeout(timer);
     const owner=user&&user.id;
+    restoredProgressOwner=null;
     logoutSequence++;again=false;
     // GC-167c: the default sign-out revokes the session on the server and NEEDS the network; offline it fails and the saved
     // session stayed — when the network came back the «online» handler restored it and signed the user back in by itself.

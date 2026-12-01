@@ -1153,6 +1153,9 @@ const idb=(()=>{let p,live,epoch=0;
  return{close:drop,gen:()=>epoch,get:k=>tx('photos','readonly',s=>s.get(k)),put:(k,v)=>tx('photos','readwrite',s=>s.put(v,k)),del:k=>tx('photos','readwrite',s=>s.delete(k)),
   all:()=>tx('photos','readonly',s=>s.getAllKeys()).then(async ks=>{const o={};for(const k of ks)o[k]=await idb.get(k);return o}),
   histGet:()=>tx('history','readonly',s=>s.get('workouts')),
+  getPendingProgress:uid=>tx('history','readonly',s=>s.get('progress:'+uid)),
+  putPendingProgress:(uid,value)=>tx('history','readwrite',s=>s.put(value,'progress:'+uid)),
+  clearPendingProgress:uid=>tx('history','readwrite',s=>s.delete('progress:'+uid)),
   // GC-165: 'owner' = account (ownerUid) the IDB history belongs to; null = guest; absent = written before v165.
   histOwner:()=>tx('history','readonly',s=>s.get('owner')),
   // list + owner (+ GC-166 quarantine) in ONE transaction: a save() at start-up must not slip in between the reads.
@@ -1282,6 +1285,7 @@ async function clearLocalData({logoutOwner}={}){
  // QA-03: вместе с основными данными — гостевые и аварийные копии.
  try{['gym','gym_hist_backup','gym_hist_idb','gymPersist','gym_guest_copy','gym_broken'].forEach(k=>localStorage.removeItem(k))}catch(e){}
  if(logoutOwner!==undefined&&typeof indexedDB!=='undefined'){
+  await idb.clearPendingProgress(logoutOwner).catch(()=>{});
   // Ordinary logout clears the active account, not other accounts' isolated history. An explicit wipe still deletes the DB.
   await idb.histSwap((list,owner,q)=>{
    let keep=(Array.isArray(q)?q:[]).filter(b=>b&&b.owner!==logoutOwner&&b.owner!=='guest'&&b.owner!=='legacy');
