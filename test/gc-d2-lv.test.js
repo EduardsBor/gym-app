@@ -68,3 +68,15 @@ test('D2: Latvian rendering translates complete instructions and interval doses'
   assert.equal(translate('3 серии по 20 секунд. После каждой серии 40 секунд восстановления. Время блока включает паузы.'),
     'Veic 3 sērijas pa 20 sekundēm. Pēc katras sērijas atpūties 40 sekundes. Pauzes ir iekļautas kopējā laikā.');
 });
+
+test('D2: visible coaching notes in program previews have Latvian translations', () => {
+  const missing = new Set();
+  for (const block of blocks) {
+    for (const workout of block.workouts || []) {
+      for (const item of workout.items || []) {
+        if (item.shelfNote && /[А-Яа-яЁё]/.test(translate(item.shelfNote))) missing.add(item.shelfNote);
+      }
+    }
+  }
+  assert.deepEqual([...missing], []);
+});
