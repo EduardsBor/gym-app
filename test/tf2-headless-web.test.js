@@ -710,7 +710,7 @@ test('Ready programs: objective palette is shared by gym and home, independent o
       qs('#pback').click();qs('#cf-reset').click();qs('#cf-all').click();
       const full=all('[data-c]');
       R.ordinary=[full.length,full.every(b=>!b.hasAttribute('data-starter-goal')&&rgb(b)[0]===panel),
-        rgb(qs('#cf-all'))[0]===panel,rgb(qs('#toq'))[0]===panel,!qs('.catalog-starter-goal')];
+        rgb(qs('#cf-all'))[0]===panel,rgb(qs('#toq'))[0]===token('--acc'),!qs('.catalog-starter-goal')];
     `,'',true,width,tabToFirstStarter);
     const where=theme+' '+width+'px';
     assert.deepEqual(r.errors,[],where);
