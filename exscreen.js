@@ -224,7 +224,14 @@ function exView(){exCancelAdvance();exStop();const L=exList();if(!EXS||!L.length
  coachPairBind(A,true);
  $('#exadd').onclick=()=>exLog();const hb=$('#exhold');if(hb)hb.onclick=exHoldToggle;const ri=$('#exrwi');if(ri)ri.onclick=()=>toast('Вес — из авто-веса программы и твоих прошлых подходов');const rb=$('#exrest');if(rb)rb.onclick=()=>{if(inf.rest)startTimer(inf.rest)};
  const cm=$('#excm');if(cm)cm.onclick=()=>{const t=prompt('Комментарий к подходу',draft.cm||'');if(t!=null){draft.cm=String(t).trim();exView()}};
- const w=$('#exw'),r=$('#exr');if(w)w.oninput=()=>{draft.w=w.value};if(r)r.oninput=()=>{draft.r=r.value};
+ const w=$('#exw'),r=$('#exr');const input=(field,value)=>{
+  draft[field]=value;
+  if(!A||e.src!=='m')return;
+  let set=it.sets.find(s=>!s.done);
+  if(!set){if(paired)return;set={w:nx.w??'',r:nx.r??'',done:false};it.sets.push(set)}
+  editWorkoutSet(set,field,value);
+ };
+ if(w)w.oninput=()=>input('w',w.value);if(r)r.oninput=()=>input('r',r.value);
  const sw=$('#exsw');if(sw)sw.onclick=()=>starterSwapModal(id,starterSessionContext(A),nid=>{if(A){swapActiveItem(A,e.i,nid)}else{const{sel}=exDay();const pi=S.program[sel]&&S.program[sel].items[e.i];if(pi)shelfSwapPlan(pi,nid)}save();exView()},it);
  $('#exprev').onclick=()=>exStep(-1);$('#exnext').onclick=()=>exStep(1);
  const upd=()=>{const el=document.getElementById('exrt');if(!el){clearInterval(exInt);return}const left=tEnd?Math.ceil((tEnd-Date.now())/1000):0;el.textContent=left>0?exClock(left):(inf.rest?exClock(inf.rest):'—');const b=document.getElementById('exrest');if(b)b.classList.toggle('run',left>0);exHoldTick()};upd();exInt=setInterval(upd,500);

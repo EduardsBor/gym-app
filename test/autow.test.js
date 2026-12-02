@@ -132,6 +132,16 @@ test('scheduled deload: 6th week since auto-weight start, half the sets, results
   assert.equal(b.run('S.pg.bp.next'), undefined);
 });
 
+test('novice is not offered an early deload before four weeks of completed training', () => {
+  const now=Date.now(),nov={goal:'mass',sex:'m',level:'nov',days:3,len:60,place:'g',prio:[],lim:[]};
+  const fresh=boot(seed({prof:nov}));
+  assert.equal(fresh.run('awEarly()'),false);
+  const week=boot(seed({prof:nov,workouts:[hist(now-7*DAY,30,[10,10,10])]}));
+  assert.equal(week.run('awEarly()'),false);
+  const month=boot(seed({prof:nov,workouts:[hist(now-29*DAY,30,[10,10,10])]}));
+  assert.equal(month.run('awEarly()'),true);
+});
+
 test('equipment profile is used for steps', () => {
   const b = boot(seed({ equip: { db: [5, 7.5, 10, 12.5] }, program: [{ name: 'A', items: [{ exId: 'ht-db', sets: 2, min: 12, max: 15, rest: 90 }] }],
     pg: { 'ht-db': { st: { success: 1, miss: 0 }, next: { weight: 10, sets: 2, target: 12, note: 'top1' }, first: Date.now() - 2 * DAY, last: Date.now() - 2 * DAY } },

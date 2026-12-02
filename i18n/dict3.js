@@ -1,5 +1,15 @@
 // Stage 2 strings: account, sync, analytics. [ru, en, lv] — LV needs native review.
 const DICT3=[
+["Остались введённые подходы. Записать их?","You have entered sets that are not logged. Log them?","Ir ievadīti, bet nesaglabāti piegājieni. Vai tos saglabāt?"],
+["Для записи заполни вес и повторы.","Enter weight and reps to log the set.","Lai saglabātu piegājienu, ievadi svaru un atkārtojumu skaitu."],
+["Записать и завершить","Log and finish","Saglabāt un pabeigt"],
+["Введи вес и повторы, затем нажми ✓, чтобы записать подход.","Enter weight and reps, then tap ✓ to log the set.","Ievadi svaru un atkārtojumu skaitu, tad nospied ✓, lai saglabātu piegājienu."],
+["Убрать отметку подхода","Unmark set","Noņemt piegājiena atzīmi"],
+["Сохранить неотмеченные подходы?","Save unchecked sets?","Saglabāt neatzīmētos piegājienus?"],
+["Сохранить и завершить","Save and finish","Saglabāt un pabeigt"],
+["Завершить без этих подходов","Finish without these sets","Pabeigt bez šiem piegājieniem"],
+["Вернуться к тренировке","Return to workout","Atgriezties treniņā"],
+["Сначала запиши подходы по порядку группы.","Log the sets in group order first.","Vispirms pieraksti piegājienus grupas secībā."],
 ["Шаг назад без прыжка. Начинайте с посильной амплитуды; если движение не получается, не заменять автоматически.",null,"Sper soli atpakaļ bez lēciena. Sāc ar sev pieejamu amplitūdu. Ja kustību nevari izpildīt, automātisku aizvietojumu neizvēlies."],
 ["Жим выполняется на скамье, не на полу. Не заменять на жим с пола без отдельного ролика.",null,"Spiešanu izpildi uz sola, nevis uz grīdas. Bez atsevišķa video to neaizstāj ar spiešanu no grīdas."],
 ["Фиксация бедра; без отрыва таза от сиденья.",null,"Nostiprini augšstilbu un neatrauj gurnus no sēdekļa."],

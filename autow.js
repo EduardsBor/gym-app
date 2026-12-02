@@ -43,7 +43,9 @@ function awDeload(noSchedule){const now=Date.now();
  if(now-base>=35*AW_DAY){S.dl={type:'scheduled',start:now};S.dlLast=now;return'scheduled'}return null}
 function awAfterDeload(){return!!(S.dl&&Date.now()-S.dl.start>=7*AW_DAY&&Date.now()-S.dl.start<14*AW_DAY)}
 // Early deload offer: weight has not grown for 3 weeks in at least half of the tracked weighted exercises
-function awEarly(){if(awLevel()==='nov')return true;const now=Date.now(),P=awPg();let act=0,stale=0;
+function awEarly(){const now=Date.now();
+ if(awLevel()==='nov')return S.workouts.some(w=>w.end&&now-w.start>=28*AW_DAY);
+ const P=awPg();let act=0,stale=0;
  for(const id in P){const p=P[id],c=prCls(id);if(!c||/^(bodyweight|time|band)$/.test(c.eq))continue;
   if(!p.first||now-p.first<21*AW_DAY||!p.last||now-p.last>21*AW_DAY)continue;act++;if(now-(p.incAt||p.first)>=21*AW_DAY)stale++}
  return act>=2&&stale*2>=act}

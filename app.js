@@ -666,6 +666,7 @@ function catalog(){$('#title').textContent='Готовые программы';c
  const switchLabel=()=>catalogT(catAll?'К подборке программ':'Все программы');
  const L=filterCatalog(F,source());
  app.innerHTML=`${first?'<p id="catfirst">Выбери готовую программу или подбери свою по анкете.</p>':''}
+ <button class="pri full" id="toq" style="margin:8px 0 16px;padding:14px">🧩 Подобрать программу под себя</button>
  <section class="card qfilters catalog-filters" aria-labelledby="catalog-filters-title"><h2 class="qfilter-wide" id="catalog-filters-title">Фильтры программы</h2>
  ${fl('Цель','goal',Object.entries(GOALS),true)}
  ${fl('Где тренируешься','place',[['g',PLN.g],['b','Дом']],true)}
@@ -673,8 +674,7 @@ function catalog(){$('#title').textContent='Готовые программы';c
  ${fl('Тренировок в неделю','days',[2,3,4,5,6].map(n=>[n,n+'×']))}
  <div class="row qfilter-wide"><p class="mut grow" id="cf-count" role="status">Найдено: ${L.length}</p><button type="button" id="cf-reset">Сбросить фильтры</button></div></section>
  ${catalogIndexList().length?`<button type="button" id="cf-all" class="full" aria-controls="cf-results">${switchLabel()}</button>`:''}
- <div id="cf-results">${results(L)}</div>
- <p class="mut" style="margin:16px 0 6px">Не нашёл подходящую?</p><button class="full" id="toq" style="margin-bottom:20px;padding:14px">🧩 Подобрать программу под себя</button>`;
+ <div id="cf-results">${results(L)}</div>`;
  let catalogOpenRequest=0;
  const bindRows=()=>app.querySelectorAll('[data-c]').forEach(b=>b.onclick=async()=>{
   const c=catalogFind(b.dataset.c),req=++catalogOpenRequest;if(!c)return;
@@ -719,7 +719,7 @@ function swapActiveItem(A,idx,nid){const it=A&&A.items&&A.items[idx];if(!it||!ni
  if(!starterReplacementOk(A,nid))return null;
  const sets=Array.isArray(it.sets)?it.sets:[],done=sets.filter(s=>s&&s.done),left=sets.length-done.length;
  const dose=shelfAssistDose(it,nid);
- const l=S.autoW!==false?lastSets(nid,A.id):null,fill=(s,k)=>{const p=l&&(l[k]||l[l.length-1]);s.w=p?p.w:'';if(p)s.r=p.r;s.pf=!!p;return s};
+ const l=S.autoW!==false?lastSets(nid,A.id):null,fill=(s,k)=>{delete s.manualDraft;const p=l&&(l[k]||l[l.length-1]);s.w=p?p.w:'';if(p)s.r=p.r;s.pf=!!p;return s};
  if(!done.length){const assist=it.shelfAssist;shelfSwapPlan(it,nid);sets.forEach((s,k)=>{if(!s.done){if(assist)s.r=dose.max;fill(s,k)}});return'replace'}
  if(!left){toast('Упражнение уже выполнено — замена не нужна');return'done'}
  const n={exId:nid,ns:left,rest:it.rest,min:dose.min,max:dose.max,swFrom:it.exId,sets:Array.from({length:left},(_,j)=>fill({w:'',r:dose.max,done:false},j))};
@@ -850,10 +850,53 @@ function startW(i){
  go('today')}
 let durInt;
 // D-235: one place that marks a set done (workout list ✓ and the exercise screen «+»): auto-weight carry-over, PR check, rest timer.
+function editWorkoutSet(set,field,value){
+ set[field]=value===''?'':Number(value);
+ if(!set.done)set.manualDraft=true;
+ set.pf=false;
+ save();
+}
+
+function reviewWorkoutDrafts(A,finish){
+ const drafts=[];
+ for(const [i,it] of A.items.entries())for(const [k,s] of it.sets.entries()){
+  if(s.manualDraft&&!s.done)drafts.push({i,k,it,s});
+ }
+ if(!drafts.length)return false;
+ const ready=({it,s})=>Number.isFinite(+s.r)&&+s.r>0&&(s.w!==''||exNoW(it.exId,it));
+ const detail=({it,k,s})=>esc(exBy(it.exId).name)+' · №'+(k+1)+' · '+(s.w!==''?esc(s.w)+' кг × ':'')+(s.r!==''?esc(s.r):'—');
+ const m=$('#modal');
+ m.innerHTML='<div class="sheet"><h2>Остались введённые подходы. Записать их?</h2>'+
+  drafts.map(d=>'<p>'+detail(d)+'</p>').join('')+
+  (drafts.every(ready)?'':'<p class="mut">Для записи заполни вес и повторы.</p>')+
+  '<button class="pri full" id="draft-keep"'+(drafts.every(ready)?'':' disabled')+'>Записать и завершить</button><button class="full" id="draft-drop">Завершить без этих подходов</button><button class="full" id="draft-back">Вернуться к тренировке</button></div>';
+ m.classList.remove('hidden');
+ const close=()=>m.classList.add('hidden');
+ $('#draft-back').onclick=close;
+ $('#draft-drop').onclick=()=>{close();finish()};
+ $('#draft-keep').onclick=()=>{
+  if(coachPaired(A)){
+   const check={...A,items:A.items.map(it=>({...it,sets:it.sets.map(s=>({...s}))}))};
+   const ordered=[];
+   for(let n=0;n<drafts.length;n++){
+    const row=coachPairNext(check),draft=row&&drafts.find(d=>d.i===row.i&&d.k===row.k);
+    if(!draft||!coachPairCanLog(check,row.i,row.k)){
+     close();alert('Сначала запиши подходы по порядку группы.');return;
+    }
+    check.items[row.i].sets[row.k].done=true;ordered.push(draft);
+   }
+   drafts.splice(0,drafts.length,...ordered);
+  }
+  close();
+  for(const {it,k} of drafts)if(!setDone(it,k)){workoutView();return}
+  save();finish();
+ };
+ return true;
+}
 function setDone(it,k){
  const paired=coachPaired(S.active);
  if(paired&&!coachPairCanLog(S.active,S.active.items.indexOf(it),k))return;
- const original=paired?it.sets.map(s=>({...s})):null,s=it.sets[k];s.done=true;s.pf=false;if(s.w==='')s.w=0;if(s.r==='')s.r=0;
+ const original=paired?it.sets.map(s=>({...s})):null,s=it.sets[k];s.done=true;delete s.manualDraft;s.pf=false;if(s.w==='')s.w=0;if(s.r==='')s.r=0;
  if(S.autoW!==false&&!isCardio(it.exId))it.sets.slice(k+1).forEach(n=>{if(!n.done&&(n.pf||n.w==='')){n.w=s.w;n.pf=true}});
  if(!coachDoseCycles(it))checkPR(it.exId,s);
  if(paired&&!save()){it.sets=original;pendingFan=false;return false}
@@ -918,6 +961,7 @@ function patchSets(i){
   (it.sets||[]).forEach((s,k)=>{
     const b=app.querySelector('[data-done="'+i+','+k+'"]');if(!b)return;
     b.classList.toggle('ok',!!s.done);
+    b.setAttribute('aria-label',s.done?'Убрать отметку подхода':'Записать подход');
     const row=b.closest&&b.closest('.set');if(!row)return;
     row.classList.toggle('done',!!s.done);row.classList.toggle('pf',!!(s.pf&&!s.done));
     const w=row.querySelector('input[data-f="w"]'),r=row.querySelector('input[data-f="r"]');
@@ -940,7 +984,8 @@ function workoutView(){const A=S.active,paired=coachPaired(A);$('#title').textCo
   return`<div class="card"><div class="row exo" data-exo="m,${i}">${animShot(it.exId)}<h3 class="grow">${esc(exBy(it.exId).name)}</h3>${techBtn(it.exId)}${!paired&&starterSwapAvailable(it.exId,starterSessionContext(A),it)?`<button class="sm" data-ws="${i}">⇄</button>`:''}${paired?'':`<button class="sm" data-rm="${i}">✕</button>`}</div>
  ${paired?'':strengthLeadInHTML(it)}${coachMassId(A.blk)&&it.shelfEffort?`<p class="mut"><b>Запас:</b> ${esc(catalogT(it.shelfEffort))}</p>`:''}<div class="mut">Цель: ${esc(c?it.min+'–'+it.max+' мин':sec?(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+' с'+sideDose:(it.ns||it.sets.length)+' × '+it.min+'–'+it.max+(cycles?' циклов':' повт.')+sideDose+', отдых '+fmtT(it.rest))}</div>
  <div class="set mut" style="font-size:12px"><span>#</span><span>${c?'Уровень/км':sec?'Доп. вес, кг':'Вес, кг'}</span><span>${c?'Минуты':sec?'Секунды':cycles?'Циклы':'Повторы'}</span><span></span></div>
- ${it.sets.map((s,k)=>`<div class="set ${s.done?'done':''} ${s.pf&&!s.done?'pf':''}"><span class="n">${k+1}</span><input type="number" inputmode="decimal" step="0.5" value="${esc(s.w)}" data-i="${i}" data-k="${k}" data-f="w"><input type="number" inputmode="numeric" value="${esc(s.r)}" data-i="${i}" data-k="${k}" data-f="r"${sec?' aria-label="Секунды"':''}><button class="${s.done?'ok':''}" data-done="${i},${k}"${paired&&!coachPairCanLog(A,i,k)?' disabled':''}>✓</button>${l&&l[k]?`<div class="prev">${prev(l[k])}</div>`:''}</div>`).join('')}
+ ${i===0&&!S.workouts.length&&!A.items.some(x=>x.sets.some(s=>s.done))?'<p class="mut" id="first-set-tip">Введи вес и повторы, затем нажми ✓, чтобы записать подход.</p>':''}
+ ${it.sets.map((s,k)=>`<div class="set ${s.done?'done':''} ${s.pf&&!s.done?'pf':''}"><span class="n">${k+1}</span><input type="number" inputmode="decimal" step="0.5" value="${esc(s.w)}" data-i="${i}" data-k="${k}" data-f="w"><input type="number" inputmode="numeric" value="${esc(s.r)}" data-i="${i}" data-k="${k}" data-f="r"${sec?' aria-label="Секунды"':''}><button class="${s.done?'ok':''}" data-done="${i},${k}" aria-label="${s.done?'Убрать отметку подхода':'Записать подход'}"${paired&&!coachPairCanLog(A,i,k)?' disabled':''}>✓</button>${l&&l[k]?`<div class="prev">${prev(l[k])}</div>`:''}</div>`).join('')}
  ${paired?'':`<div class="row"><button class="sm grow" data-add="${i}">+ подход</button><button class="sm grow" data-del="${i}">− подход</button></div>`}</div>`}).join('')}
  ${A.cool?`<div class="card wucard">${cdHTML(A.cool.cd,A.cool.c)}</div>`:''}
  <h2>Заметки</h2><textarea id="notes" rows="3" placeholder="Самочувствие, что получилось…">${esc(A.notes)}</textarea>
@@ -948,8 +993,8 @@ function workoutView(){const A=S.active,paired=coachPaired(A);$('#title').textCo
  <button class="danger full" id="cancel" style="margin:16px 0">Отменить тренировку</button>`;
  });
  const tick=()=>{const e=$('#dur');if(e)e.textContent=fmtT(Math.floor((Date.now()-A.start)/1000));if(typeof healthTick==='function')healthTick()};tick();clearInterval(durInt);durInt=setInterval(tick,1000);if(typeof healthBind==='function')healthBind();
- app.querySelectorAll('input[data-f]').forEach(inp=>inp.oninput=()=>{const s=A.items[inp.dataset.i].sets[inp.dataset.k];s[inp.dataset.f]=inp.value===''?'':+inp.value;if(s.pf){s.pf=false;inp.closest('.set').classList.remove('pf')}save()});
- app.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>{const[i,k]=b.dataset.done.split(',').map(Number),it=A.items[i],s=it.sets[k];if(paired&&!coachPairCanLog(A,i,k))return;if(!s.done)setDone(it,k);else{s.done=false;delete s.pr;delete s.prInfo}save();patchSets(i);if(paired)coachPairPaint(A)});
+ app.querySelectorAll('input[data-f]').forEach(inp=>inp.oninput=()=>{const s=A.items[inp.dataset.i].sets[inp.dataset.k];if(s.pf)inp.closest('.set').classList.remove('pf');editWorkoutSet(s,inp.dataset.f,inp.value)});
+ app.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>{const[i,k]=b.dataset.done.split(',').map(Number),it=A.items[i],s=it.sets[k];if(paired&&!coachPairCanLog(A,i,k))return;if(!s.done){if(setDone(it,k)===false)return}else{s.done=false;delete s.pr;delete s.prInfo}save();patchSets(i);if(it.sets[k].done){const tip=$('#first-set-tip');if(tip)tip.remove()}if(paired)coachPairPaint(A)});
  app.querySelectorAll('[data-wu]').forEach(b=>b.onclick=()=>{const k=+b.dataset.wu;A.warm.c[k]=!A.warm.c[k];save();patchWuCd('wu',k)});
  app.querySelectorAll('[data-cd]').forEach(b=>b.onclick=()=>{const k=+b.dataset.cd;A.cool.c[k]=!A.cool.c[k];save();patchWuCd('cd',k)});
  app.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const it=A.items[b.dataset.add],l=it.sets[it.sets.length-1]||{w:'',r:''};it.sets.push(S.autoW!==false?{w:l.w,r:l.r,pf:l.w!=='',done:false}:{w:'',r:l.r,done:false});save();workoutView()});
@@ -962,7 +1007,10 @@ function workoutView(){const A=S.active,paired=coachPaired(A);$('#title').textCo
  $('#cancel').onclick=()=>{if(confirm('Отменить тренировку без сохранения?')){S.active=null;if(typeof hr!=='undefined')try{hr.disconnect()}catch(e){}save();stopTimer();clearInterval(durInt);go('today')}};
  // D-259 (Eduards: «Завершить тренировку в конце должна быть.»): bottom button runs the same (wrapped) handler as the top «Завершить».
  $('#fin2').onclick=()=>{const f=$('#fin');if(f&&f.onclick)f.onclick()};
- $('#fin').onclick=()=>{const partial=paired&&!!coachPairNext(A),doneItems=A.items.filter(it=>it.sets.some(s=>s.done)).map(it=>({...it,sets:it.sets.filter(s=>s.done)}));
+ let draftsReviewed=false;
+ $('#fin').onclick=()=>{if(S.active!==A)return;
+  if(!draftsReviewed&&reviewWorkoutDrafts(A,()=>{draftsReviewed=true;try{$('#fin').onclick()}finally{draftsReviewed=false}}))return;
+  const partial=paired&&!!coachPairNext(A),doneItems=A.items.filter(it=>it.sets.some(s=>s.done)).map(it=>({...it,sets:it.sets.filter(s=>s.done)}));
   if(partial){
    if(!doneItems.length){if(!confirm('Нет выполненных подходов. Всё равно сохранить?'))return}
    else if(!confirm('Сохранить только выполненные подходы? Программа останется на этой тренировке.'))return;

@@ -1956,3 +1956,53 @@ test('Loss gym v181: all 9 filters preview authored cycling and one starts witho
  assert.equal(r.started[1],r.started[2]);
  assert.deepEqual([r.started[0],...r.started.slice(3)],[spin,true,spin,spin,true]);
 });
+
+test('finish reviews manual unchecked sets only, from the workout list and exercise detail', {skip}, async()=>{
+  const state=oldState('ru',[]);
+  delete state.block;state.autoW=true;state.workouts=[];
+  state.program=[{name:'День A',items:[{exId:'bp',sets:2,min:8,max:12,rest:0}]}];
+  const result=await inChrome(state,'ru',{},`
+    const q=s=>document.querySelector(s),click=s=>q(s).click();
+    const input=(s,v)=>{const el=q(s);el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))};
+    for(const mode of ['plan','keep','drop','detail','incomplete']){
+      startW(0);
+      if(mode==='plan')R.tipBefore=!!q('#first-set-tip');
+      input('[data-k="0"][data-f="w"]','30');
+      click('[data-done="0,0"]');
+      if(mode==='plan')R.tipAfter=!!q('#first-set-tip');
+      if(mode==='plan'&&Number(q('[data-k="1"][data-f="w"]').value)!==30)throw Error('Missing auto-filled control');
+      if(mode==='keep'||mode==='drop'){
+        input('[data-k="1"][data-f="w"]','37.5');
+        input('[data-k="1"][data-f="r"]','9');
+      }
+      if(mode==='detail'){
+        click('[data-exo="m,0"] h3');input('#exw','42.5');input('#exr','8');click('#exback');
+      }
+      if(mode==='incomplete'){input('[data-k="1"][data-f="w"]','37.5');input('[data-k="1"][data-f="r"]','')}
+      click('#fin2');
+      const prompted=!!q('#draft-keep')&&!q('#modal').classList.contains('hidden');
+      if(prompted){
+        if(mode==='incomplete')R.incompleteDisabled=q('#draft-keep').disabled;
+        click('#draft-back');
+        if(!S.active)throw Error('Return lost the workout');
+        click('#fin2');click(mode==='drop'||mode==='incomplete'?'#draft-drop':'#draft-keep');
+      }
+      if(S.active)throw Error('Workout still open in '+mode);
+      R[mode]=[prompted,S.workouts.at(-1).items[0].sets.map(s=>[s.w,s.r])];
+      q('#modal').classList.add('hidden');
+    }`);
+  assert.deepEqual(result.errors,[]);
+  assert.equal(result.tipBefore,true);
+  assert.equal(result.tipAfter,false);
+  assert.equal(result.plan[0],false);
+  assert.equal(result.plan[1].length,1);
+  assert.equal(result.keep[0],true);
+  assert.deepEqual(result.keep[1][1],[37.5,9]);
+  assert.equal(result.drop[0],true);
+  assert.equal(result.drop[1].length,1);
+  assert.equal(result.detail[0],true);
+  assert.deepEqual(result.detail[1][1],[42.5,8]);
+  assert.equal(result.incomplete[0],true);
+  assert.equal(result.incompleteDisabled,true);
+  assert.equal(result.incomplete[1].length,1);
+});

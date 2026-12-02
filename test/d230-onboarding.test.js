@@ -59,13 +59,12 @@ test('D-230: first run (no profile, no program) opens the ready-program catalog 
   assert.equal(run('view'), 'catalog');
   const h = app();
   assert.match(h, /id="catfirst"/);
-  // D-234: own program only at the bottom, after all ready programs, as a secondary button
-  assert.match(h, /class="full" id="toq"[^>]*>🧩 Подобрать программу под себя</);
-  assert.ok(h.indexOf('id="toq"') > h.lastIndexOf('data-c="'));
+  assert.match(h, /class="pri full" id="toq"[^>]*>🧩 Подобрать программу под себя</);
+  assert.ok(h.indexOf('id="toq"') < h.indexOf('class="card qfilters catalog-filters"'));
   assert.equal((h.match(/id="toq/g) || []).length, 1);
   assert.match(h, /<ul class="catalog-programs">/);
   assert.match(h, /<button type="button" class="full program-action" data-c="starter-fit_nov_3_g_b36"[^>]*><span>Старт в зале<\/span><\/button>/);
-  assert.match(h, /Не нашёл подходящую\?<\/p><button class="full" id="toq"[^>]*>🧩 Подобрать программу под себя</); // D-236
+  assert.doesNotMatch(h, /Не нашёл подходящую\?/);
   assert.doesNotMatch(h, /Ответьте на несколько вопросов|btncap/); // D-237
   assert.equal(run('CATALOG.length'), 13); // curated cards unchanged; «Дом с гантелями» hidden (Eduards 19.11)
   assert.equal((h.match(/data-c="starter-/g) || []).length, 12);

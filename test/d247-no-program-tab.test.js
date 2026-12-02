@@ -82,7 +82,7 @@ test('D-251: no «Программа / Сменить» card on «Трениро
   run('$("#pchg").onclick()');
   assert.equal(run('view'), 'catalog');
   h = app();
-  assert.ok(h.indexOf('data-c="') > 0 && h.indexOf('data-c="') < h.indexOf('id="toq"'));
+  assert.ok(h.indexOf('id="toq"') > 0 && h.indexOf('id="toq"') < h.indexOf('class="card qfilters catalog-filters"'));
   assert.match(h, /id="toq"[^>]*>🧩 Подобрать программу под себя</);
 });
 

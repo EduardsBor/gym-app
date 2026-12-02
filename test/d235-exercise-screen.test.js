@@ -118,11 +118,11 @@ test('D-235: logging a set on the exercise screen writes into S.active.items[].s
   assert.match(app(), /Рекомендуемый вес/);
 });
 
-test('D-235/D-247: program choice = catalog first, «Подобрать программу под себя» last; «Программа» screen has no choice buttons', () => {
+test('D-235/D-247: questionnaire appears before catalog filters; «Программа» screen has no choice buttons', () => {
   const { run, app } = withProgram();
   run('go("catalog")');
   let h = app();
-  assert.ok(h.indexOf('data-c="') < h.indexOf('id="toq"'));
+  assert.ok(h.indexOf('id="toq"') < h.indexOf('class="card qfilters catalog-filters"'));
   assert.match(h, /id="toq"[^>]*>🧩 Подобрать программу под себя</);
   assert.doesNotMatch(h, /Подобрать заново \(анкета\)|Собрать свою программу|Ответьте на несколько вопросов|btncap/);
   run('go("program")');
