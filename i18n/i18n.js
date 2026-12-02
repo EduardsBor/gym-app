@@ -15,6 +15,11 @@ function trInit(){if(TRM||LANG==='ru')return;const i=LANG==='en'?1:2;TRM=new Map
  const keys=[...TRM.keys()].sort((a,b)=>b.length-a.length).map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
  TRX=new RegExp('(?<![\\p{L}])(?:'+keys.join('|')+')(?![\\p{L}])','gu')}
 function tr(s){if(LANG==='ru'||s==null)return s;s=String(s);if(!CYR.test(s))return s;trInit();const t=s.trim();
+ if(LANG==='lv'){
+  const interval=/^(\d+) сери[ияй]+ по (\d+) секунд\. После каждой серии (\d+) секунд восстановления\. Время блока включает паузы\.$/.exec(t);
+  if(interval)return s.replace(t,`Veic ${interval[1]} sērijas pa ${interval[2]} sekundēm. Pēc katras sērijas atpūties ${interval[3]} sekundes. Pauzes ir iekļautas kopējā laikā.`);
+  s=s.replace(/(\d+:\d{2}) ч(?=\s|$)/g,'$1 h');
+ }
  if(TRE.has(t))return s.replace(t,TRE.get(t));if(TRM.has(t))return s.replace(t,TRM.get(t));return s.replace(TRX,m=>TRM.get(m))}
 const SKIP=new Set(['SCRIPT','STYLE','TEXTAREA']);
 function trText(n){const p=n.parentNode;if(!p||SKIP.has(p.nodeName)||(p.closest&&p.closest('[data-noi18n]')))return;if(!CYR.test(n.data))return;const v=tr(n.data);if(v!==n.data)n.data=v}

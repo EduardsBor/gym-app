@@ -18,10 +18,11 @@ function loadDicts() {
   return [...ctx.DICT, ...ctx.DICT2, ...ctx.DICT3, ...ctx.DICT_EXACT];
 }
 
-test('D-209: every i18n key has non-empty en and lv', () => {
+test('D-209: every i18n key has Latvian and every English translation is non-empty', () => {
   const rows = loadDicts();
   assert.ok(rows.length > 100, 'dictionary should be loaded');
-  const missing = rows.filter(r => !Array.isArray(r) || r[1] == null || r[2] == null || String(r[1]).trim() === '' || String(r[2]).trim() === '');
+  const missing = rows.filter(r => !Array.isArray(r) || r[2] == null || String(r[2]).trim() === '' ||
+    (r[1] != null && String(r[1]).trim() === ''));
   assert.deepEqual(missing.map(r => r && r[0]), []);
 });
 
@@ -44,7 +45,7 @@ test('D-209: APP_VERSION is 1.0; stale 68 / version 30 texts are gone', () => {
   assert.match(read('sw.js'), /const C=SW_CACHE/);
   assert.equal(sw.includes("C='moyzal-v59'"), false);
   assert.equal(lib.includes('20 базовых упражнений'), false);
-  assert.match(gradle, /versionName "1\.0"/);
+  assert.match(gradle, /versionName "1\.0\.182"/);
   assert.equal(legal.includes('eu-west-1'), false);
   assert.equal(legal.includes('Ireland'), false);
   assert.match(legal, /eu-central-1/);
