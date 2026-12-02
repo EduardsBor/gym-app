@@ -28,7 +28,7 @@ function page(state, lang, ls, body, withProfile) {
 ${scripts(withProfile).map(s => `<script src="${s}"></script>`).join('\n')}
 <script>(function(){const wait=ms=>new Promise(r=>setTimeout(r,ms));
 // GC-165-03: wait for a state, not for a fixed time (async block-file loads were slower than 60 ms under a full parallel run)
-const until=async(f,ms)=>{const t=Date.now();while(Date.now()-t<(ms||5000)){try{if(f())return true}catch(e){}await wait(20)}return false};const R={errors:[]};window.onerror=(m)=>{R.errors.push(String(m))};
+const until=async(f,ms)=>{const t=performance.now();while(performance.now()-t<(ms||5000)){try{if(f())return true}catch(e){}await wait(20)}return false};const R={errors:[]};window.onerror=(m)=>{R.errors.push(String(m))};
 async function run(){try{${body}}catch(e){R.errors.push(String(e&&e.stack||e))}await fetch('/__result',{method:'POST',body:JSON.stringify(R)})}
 if(document.readyState==='complete')setTimeout(run,80);else addEventListener('load',()=>setTimeout(run,80))})();</script></body></html>`;
 }
@@ -872,7 +872,7 @@ test('Featured shelf: no-jump option is reversible and applies only when explici
         days.filter(d=>d.wu&&d.wu.cardio&&starterLowImpactIsJump(d.wu.cardio.id)).length];
       const snapshot=()=>JSON.stringify([S.program,S.prof,S.block,S.workouts,S.consentHealth]);
       const before=snapshot();
-      click('#toq');click('#qcat');
+      await until(()=>qs('#toq'));click('#toq');await until(()=>qs('#qcat'));click('#qcat');
       click(card('mass_nov_3_b_nobar_b36'));R.absent=!qs(opt);click('#pback');
       click(card(${JSON.stringify(blockId)}));
       const start=JSON.stringify(PV.gen);
@@ -1562,8 +1562,11 @@ test('floating exercise notice keeps the visible rest clock clear when scrolling
       const inset=${dims.insets?.bottom||0},media=${dims.media};
       const style=document.createElement('style');style.textContent='#exv{height:'+media+'px}';document.head.append(style);
       click('[data-v="today"]');await until(()=>q('#start'));click('#start');click('[data-exo="m,0"] h3');
+      // Geometry needs one stable 3-second notice across every scroll position, even on a busy CI host.
+      // Wall-clock expiry is covered by the separate advance tests.
+      const realNow=Date.now,frozenNow=realNow();Date.now=()=>frozenNow;
       click('#exadd');await until(()=>q('#exadvance-label').textContent.includes(':'));
-      const started=tEnd,h=box(toast()).height,lower=innerHeight-76-inset;
+      const started=tEnd,startedAt=performance.now(),h=box(toast()).height,lower=innerHeight-76-inset;
       const clip=()=>{const [t,b]=viewport(),d=box(digits());return d.top>=t&&d.bottom<=b};
       R.metrics=[innerWidth,innerHeight,parseFloat(getComputedStyle(q('#nav')).paddingBottom),box(q('#exv')).height];
       const scrollHit=Math.round(scrollY+(box(digits()).top+box(digits()).bottom)/2-(lower-h/2));
@@ -1571,7 +1574,7 @@ test('floating exercise notice keeps the visible rest clock clear when scrolling
       R.samples=[];
       for(const y of [...new Set([0,89,scrollHit-44,scrollHit,scrollHit+34,scrollHit+100,maxScroll])]){
         scrollTo(0,y);await wait(50);
-        if(!visible(toast()))throw Error('Toast disappeared during scrolling');
+        if(!visible(toast()))throw Error('Toast disappeared during scrolling '+JSON.stringify({elapsed:performance.now()-startedAt,y,advanceRemaining:EX_ADVANCE&&EX_ADVANCE.until-Date.now()}));
         const d=box(digits()),b=box(toast()),r=box(rest()),[upper,nav]=viewport(),visibleClock=clip();
         const lowerSlot={left:b.left,right:b.right,top:lower-b.height,bottom:lower};
         const collision=visibleClock&&overlap(lowerSlot,d);
@@ -1586,6 +1589,7 @@ test('floating exercise notice keeps the visible rest clock clear when scrolling
       style.textContent='#exv{height:'+(media<=200?media+55:media-55)+'px}';await wait(55);
       R.mediaShift=[Math.abs(box(q('#exv')).height-oldHeight)>40,visible(toast()),!clip()||!overlap(box(toast()),box(digits()))];
       R.final=[tEnd===started,!!S.active,EXS.i,q('#exadvance-count').textContent];
+      Date.now=realNow;
     `,'',true,dims);
     const where=[dims.width,dims.height,dims.insets?.bottom||0].join('/');
     assert.deepEqual(r.errors,[],where);

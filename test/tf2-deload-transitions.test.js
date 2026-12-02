@@ -77,3 +77,13 @@ test('tf2 awDeload: the «Начать разгрузку» button is still offe
   b.run(`S.dl={type:'early',start:Date.now()};S.dlLast=S.dl.start;S.active.dl='early';S.active.items.forEach(it=>awApply(it,'early'))`);
   assert.equal(b.run('S.active.dl'), 'early');
 });
+
+test('tf2 awDeload: first novice workout does not offer a deload', () => {
+  const first=st('nov');first.workouts=[];first.pg={};first.pgSince=Date.now();
+  const b=boot({state:first});
+  toBlock(b,'str_adv_5_g_b35',0);
+  b.run('startW(0)');
+  assert.equal(b.run('awEarly()'),false);
+  b.run(`S.active.items.forEach(it=>it.awx=1);globalThis.__ins='';app.querySelector=s=>s==='[data-rm]'?{closest:()=>({insertAdjacentHTML:(p,h)=>{globalThis.__ins+=h},querySelector:()=>null})}:null;awDecorate()`);
+  assert.doesNotMatch(b.run('__ins'),/id="awdl"/);
+});

@@ -21,7 +21,7 @@ test('D-273: privacy.html and legal.js have no leftover password-sign-in wording
     for (const s of banned) {
       assert.doesNotMatch(h, new RegExp(s.replace(/[()]/g, '\\$&')), `${f} still has «${s}»`);
     }
-    assert.match(h, /Редакция от 21\.11\.2026/);
+    assert.match(h, /Редакция от 02\.12\.2026/);
     assert.match(h, /Войти можно одноразовым кодом или ссылкой из письма — пароль не нужен\./);
     assert.match(h, /You sign in with a one-time code or link from an email — no password is needed\./);
     assert.match(h, /Pieteikties var ar vienreizēju kodu vai saiti no vēstules — parole nav nepieciešama\./);

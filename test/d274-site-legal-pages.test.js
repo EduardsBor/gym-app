@@ -24,7 +24,7 @@ test('D-274: site legal copies match legal.js; delete-account matches the shared
   const legal = read('legal.js');
   assert.ok(legal.includes('Eduards Boroda (private individual, Latvia)'));
   assert.ok(copies['privacy.html'].includes('Eduards Boroda (private individual, Latvia)'));
-  assert.ok(copies['privacy.html'].includes('Редакция от 21.11.2026'));
+  assert.ok(copies['privacy.html'].includes('Редакция от 02.12.2026'));
   assert.ok(copies['terms.html'].includes('Terms of Use'));
   assert.ok(copies['terms.html'].includes('Lietošanas noteikumi'));
 

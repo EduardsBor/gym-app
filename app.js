@@ -4,7 +4,7 @@ function swCacheVer(){const m=typeof SW_CACHE==='string'&&/^moyzal-(v\d+(?:-[a-z
 function appVersionLabel(){const v=swCacheVer();
  const native=typeof Capacitor!=='undefined'&&Capacitor.getPlatform?.()==='android'&&typeof GC_ANDROID_VERSION==='string';
  const version=native?GC_ANDROID_VERSION:APP_VERSION;
- return v?version+' ('+v+')':version}
+ return native?version:v?version+' ('+v+')':version}
 
 const $=s=>document.querySelector(s), app=$('#app');
 const GROUPS=['Грудь','Спина','Ноги','Плечи','Бицепс','Трицепс','Пресс','Кардио'];

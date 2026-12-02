@@ -73,8 +73,9 @@ test('D-272: delete-account.html is excluded from the service worker cache, like
   assert.doesNotMatch(precache, /delete-account/);
   assert.match(read('cache-ver.js'), require('./fixtures/current-release-cache.js').expectedCacheDeclaration);
   assert.match(read('sw.js'), /const C=SW_CACHE/);
-  // GitHub Pages / Play Console link; not bundled into the Android www copy (same as privacy.html).
+  // Account deletion stays a public web page; privacy and terms are also bundled for offline Android sign-in.
   const build = read('scripts/build-web.js');
   assert.doesNotMatch(build, /delete-account/);
-  assert.doesNotMatch(build, /privacy\.html/);
+  assert.match(build, /'privacy\.html'/);
+  assert.match(build, /'terms\.html'/);
 });
