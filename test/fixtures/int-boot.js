@@ -105,7 +105,7 @@ function fakeIDB(dev) {
 }
 
 // start the app on a device (a «launch»); returns helpers
-function launch(srv, dev) {
+function launch(srv, dev, options={}) {
   const ls = {
     getItem: k => dev.ls.has(k) ? dev.ls.get(k) : null,
     setItem: (k, v) => dev.ls.set(String(k), String(v)),
@@ -141,7 +141,7 @@ function launch(srv, dev) {
   const files = ['alt.js', 'i18n/dict.js', 'i18n/dict2.js', 'i18n/dict3.js', 'i18n/i18n.js', 'app.js', 'tech.js', 'lib.js', 'i18n/lib.en.js', 'i18n/lib.lv.js', 'i18n/tech.en.js', 'i18n/tech.lv.js',
     'cards.js', 'warm.js', 'cd.js', 'place.js', 'prog.js', 'plan.js', 'movekit.js', 'premium.js', 'features.js', 'csv.js', 'sync.js'];
   for (const f of files) {
-    let src = read(f);
+    let src = options.sources&&options.sources[f]!==undefined?options.sources[f]:read(f);
     if (f === 'sync.js') src = src.replace('  init();\n})();', '  window.__mz={afterAuth,sync:()=>sync(),pushNow,doLogout,finishLogout,adoptAccountFromCloud,transferGuestToAccount,snapshotUnboundGuest,get user(){return user},set user(u){user=u},get status(){return status}};\n  init();\n})();');
     vm.runInContext(src, ctx, { filename: f });
   }
@@ -164,7 +164,7 @@ function launch(srv, dev) {
   app.deleteWorkout = async (id) => { app.run(`S.workouts=S.workouts.filter(x=>x.id!==${JSON.stringify(id)});S.deletedWorkouts=(S.deletedWorkouts||[]).concat(${JSON.stringify(id)});save()`); await app.settle(); };
   return app;
 }
-async function start(srv, dev) { const a = launch(srv, dev); await a.run('histReady'); await a.settle(); return a; }
+async function start(srv, dev, options) { const a = launch(srv, dev, options); await a.run('histReady'); await a.settle(); return a; }
 const W = (id, end, extra) => Object.assign({ id, start: end - 3600e3, end, dayName: 'A', items: [{ exId: 'bp', sets: [{ w: 60, r: 10, done: true }] }] }, extra || {});
 const cloudIds = (srv, uid) => { const r = srv.rows.get(uid); return r ? (r.payload.workouts || []).map(w => w.id).sort() : null; };
 const cloudDeleted = (srv, uid) => { const r = srv.rows.get(uid); return r ? (r.payload.deletedWorkouts || []).slice().sort() : null; };

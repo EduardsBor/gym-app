@@ -200,6 +200,19 @@ function nativeMock() {
 const APPLOC = { href: 'https://localhost/', origin: 'https://localhost', pathname: '/' };
 const settle = async () => { for (let i = 0; i < 30; i++) await tick(); };
 
+test('Android sign-in keeps local legal links in the same WebView while offline', async () => {
+  const native = bootA(undefined, { offline: true, loc: APPLOC, native: nativeMock().cap });
+  await go(native);
+  const html = native.html();
+  assert.match(html, /href="privacy\.html" style="color:inherit"/);
+  assert.match(html, /href="terms\.html" style="color:inherit"/);
+  assert.doesNotMatch(html, /href="(?:privacy|terms)\.html" target="_blank"/);
+  assert.equal(native.run('S.consentHealth'), undefined);
+  const web = bootA(undefined, { offline: true, loc: LIVE });
+  await go(web);
+  assert.match(web.html(), /href="privacy\.html" target="_blank" rel="noopener"/);
+});
+
 test('D-265: Android — Google opens in the in-app browser tab, redirect to the bounce page, no WebView navigation', async () => {
   const n = nativeMock();
   const r = bootA(undefined, { sb: { googleAuth: true }, loc: APPLOC, native: n.cap });

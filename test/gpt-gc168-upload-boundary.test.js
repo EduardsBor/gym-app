@@ -8,8 +8,8 @@ const s = fs.readFileSync(path.join(root,'sync.js'),'utf8');
 const slice = (a,b) => {const i=s.indexOf(a),j=s.indexOf(b,i);assert.ok(i>=0&&j>i);return s.slice(i,j);};
 const payload = new Function(slice('  function payloadOf(src)','  // Облако без ограничений')+'\n'+slice('  function tsAt(','  function bodyPhotoKeys(')+'\nreturn payloadOf;')();
 const now='2026-11-21T00:00:00Z';
-const grant={v:1,at:now};
-const cases=[['missing',{},false],['boolean',{consentHealth:true},false],['empty',{consentHealth:{}},false],['invalid date',{consentHealth:{v:1,at:'wrong'}},false],['valid',{consentHealth:grant},true],['revoked',{consentHealth:grant,healthConsentRevokedAt:'2026-11-23T00:00:00Z'},false],['equal',{consentHealth:grant,healthConsentRevokedAt:now},false],['regrant',{consentHealth:grant,healthConsentRevokedAt:'2026-11-20T00:00:00Z'},true],['invalid revoke',{consentHealth:grant,healthConsentRevokedAt:'bad'},false],['unknown version',{consentHealth:{v:2,at:now}},false]];
+const grant={v:1,text_version:'2026-12-02',at:now};
+const cases=[['missing',{},false],['boolean',{consentHealth:true},false],['empty',{consentHealth:{}},false],['invalid date',{consentHealth:{v:1,at:'wrong'}},false],['legacy',{consentHealth:{v:1,at:now}},false],['old text',{consentHealth:{...grant,text_version:'2026-11-21'}},false],['valid',{consentHealth:grant},true],['revoked',{consentHealth:grant,healthConsentRevokedAt:'2026-11-23T00:00:00Z'},false],['equal',{consentHealth:grant,healthConsentRevokedAt:now},false],['regrant',{consentHealth:grant,healthConsentRevokedAt:'2026-11-20T00:00:00Z'},true],['invalid revoke',{consentHealth:grant,healthConsentRevokedAt:'bad'},false],['unknown version',{consentHealth:{v:2,at:now}},false]];
 for(const [name,patch,expected] of cases)test('GC-168 '+name,()=>{
   const inp={prof:{sex:'f',lim:['k']},why:[['Пол: женский',['sx']]],weightKg:70,body:[{id:'b1'}],workouts:[{id:'w1',hr:{avg:123,max:143},kcal:246,kcalSource:'hr',items:[{pain:true,sets:[{w:20,r:8,done:true}]}]}],...patch};
   const before=JSON.stringify(inp), out=payload(inp);
@@ -135,9 +135,9 @@ test('GC-168: offline Profile withdrawal reaches two devices; explicit later con
 
 test('D3: consent notice in every language describes the fields, local photos and withdrawal',async()=>{
   const examples={
-    ru:['пульса','калорий','ограничения','боли','возраст','пол','Изображения','могут остаться'],
-    lv:['pulsa','kaloriju','ierobežojumus','sāpēm','vecumu','dzimumu','fotoattēli','var tajās saglabāties'],
-    en:['heart rate','calories','limitations','pain','age','sex','photos','may remain']
+    ru:['пульса','калорий','ограничения','боли','возраст','пол','Изображения','могут остаться','отправку перечисленных данных','сведения о том, как'],
+    lv:['pulsa','kaloriju','ierobežojumus','sāpēm','vecumu','dzimumu','fotoattēli','var tajās saglabāties','sinhronizē norādītos datus','informāciju par to, kā'],
+    en:['heart rate','calories','limitations','pain','age','sex','photos','may remain','syncing the data listed above','information about how it was obtained']
   };
   for(const [lang,phrases] of Object.entries(examples)){
     const dev=device(lang);
@@ -146,6 +146,7 @@ test('D3: consent notice in every language describes the fields, local photos an
     a.run('consentView()');
     const html=a.run('app.innerHTML');
     for(const phrase of phrases) assert.ok(html.includes(phrase),lang+': '+phrase);
+    assert.doesNotMatch(html,/следующая успешная синхронизация|next successful sync|nākamajā veiksmīgajā sinhronizācijas reizē/);
     assert.match(html,/id="csok" disabled/);
   }
 });
@@ -167,4 +168,43 @@ test('GC-168: a newer sanitized cloud version does not erase local metrics for t
     assert.equal(Object.hasOwn(workout(a,'different'),k),false);
     assert.equal(Object.hasOwn(cloudWorkout(srv,'w'),k),false);
   }
+});
+
+test('N2: upgrading keeps online and queued offline health local until renewed consent', async()=>{
+  const srv=server(), dev=device('owner'), writes=[];
+  const setRow=srv.rows.set.bind(srv.rows);
+  srv.rows.set=(id,row)=>{writes.push(structuredClone(row.payload));return setRow(id,row)};
+  const previous=await start(srv,dev);
+  await previous.signIn(user);
+  previous.run("S.consentHealth={v:1,at:'2026-11-21T12:00:00Z'};save()");
+  dev.online=false;
+  await previous.addWorkout(W('offline',1000,health));
+  const app=await start(srv,dev);
+  app.run("body()");
+  assert.match(app.run('document.querySelector("#app").innerHTML'),/id="csok"/);
+  await app.addWorkout(W('offline-after-upgrade',1500,health));
+  dev.online=true;
+  await app.signIn(user);
+  await app.fire('online');
+  await app.addWorkout(W('online',2000,health));
+  await app.sync();
+  const second=await start(srv,device('clean client'));
+  await second.signIn(user);
+  await second.sync();
+  for(const id of ['offline','offline-after-upgrade','online']){
+    assertHealth(workout(app,id));
+    assertScrubbed(cloudWorkout(srv,id));
+    assertScrubbed(workout(second,id));
+    assert.deepEqual(workout(second,id).items,workout(app,id).items);
+  }
+  assert.deepEqual(second.ids(),['offline','offline-after-upgrade','online']);
+  for(const payload of writes) for(const w of payload.workouts||[]) assertScrubbed(w);
+  grantViaBody(app);
+  await app.sync();
+  await second.sync();
+  for(const id of ['offline','offline-after-upgrade','online']){
+    assertHealth(cloudWorkout(srv,id));
+    assertHealth(workout(second,id));
+  }
+  assert.equal(srv.rows.get(user.id).payload.consentHealth.text_version,'2026-12-02');
 });

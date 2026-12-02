@@ -144,7 +144,7 @@ test('without health consent: limitations, pain marks, weight/age stay on the de
 });
 
 test('with health consent: limitations are synced like weight/age', async () => {
-  const { p } = await pushed({ consentHealth: { v: 1, at: '2026-11-14T00:00:00Z' } });
+  const { p } = await pushed({ consentHealth: { v: 1, text_version: '2026-12-02', at: '2026-11-14T00:00:00Z' } });
   assert.deepEqual(p.prof.lim, ['s', 'k']);
   assert.equal(p.why.length, 2);
   assert.equal(p.workouts[0].items[0].pain, true);
@@ -195,7 +195,7 @@ test('applyRemoteFresh without health consent keeps local it.pain marks, like li
 });
 
 test('withdrawing health consent: next sync sends no limitations, pain marks, weight/age; device keeps them', async () => {
-  const CONSENT = { v: 1, at: '2026-11-01T00:00:00Z' };
+  const CONSENT = { v: 1, text_version: '2026-12-02', at: '2026-11-01T00:00:00Z' };
   const old = new Date(Date.now() - 864e5).toISOString();
   // the cloud still holds the copy made with consent
   const remote = seed({ consentHealth: CONSENT, updatedAt: Date.parse(old) });
@@ -236,7 +236,7 @@ test('after health-consent withdrawal, an older grant from another device does n
   const later = Date.parse(REV) + 1e6;
   const ok = b.run(`(function(){
     __mzApplyMerged({
-      consentHealth: { v: 1, at: '${OLD}' },
+      consentHealth: { v: 1, text_version: '2026-12-02', at: '${OLD}' },
       healthConsentRevokedAt: null,
       updatedAt: ${later},
       lang: 'ru',
@@ -257,7 +257,7 @@ test('a new explicit health-consent grant after revocation is kept', async () =>
   const later = Date.parse(NEW);
   const ok = b.run(`(function(){
     __mzApplyMerged({
-      consentHealth: { v: 1, at: '${NEW}' },
+      consentHealth: { v: 1, text_version: '2026-12-02', at: '${NEW}' },
       healthConsentRevokedAt: '${REV}',
       updatedAt: ${later},
       lang: 'ru',
@@ -279,7 +279,7 @@ test('withdrawing consent stores healthConsentRevokedAt, and applyRemoteFresh ke
   for (let i = 0; i < 6; i++) await tick();
   const ok = b.run(`(function(){
     __mzApplyRemoteFresh({
-      consentHealth: { v: 1, at: '${OLD}' },
+      consentHealth: { v: 1, text_version: '2026-12-02', at: '${OLD}' },
       lang: 'ru',
       workouts: S.workouts, custom: [], body: [], prof: S.prof, program: S.program
     });

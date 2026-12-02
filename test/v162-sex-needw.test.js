@@ -73,7 +73,7 @@ function boot(stored, cloud) {
 
 const tick = () => new Promise(r => setImmediate(r));
 const USER = { id: '11111111-2222-3333-4444-555555555555', email: 'someone@example.com' };
-const CONSENT = { v: 1, at: '2026-11-14T00:00:00Z' };
+const CONSENT = { v: 1, text_version: '2026-12-02', at: '2026-11-14T00:00:00Z' };
 const SEXWHY = ['Пол: женский — в относительных величинах мужчины и женщины прибавляют в силе и мышцах сопоставимо, поэтому принципы программы одинаковые.', ['sx']];
 function seed(extra) {
   return Object.assign({

@@ -106,7 +106,7 @@ function seed(extra) {
     goal: 'mass', progName: 'P', program: [{ name: 'A', items: [] }],
     workouts: [], body: [{ id: 'b1', w: 80 }], height: 180, weightKg: 80,
     ownerUid: USER.id, updatedAt: 1000, consentAnalytics: { v: 1, at: '2026-11-14T00:00:00Z' },
-    consentHealth: { v: 1, at: '2026-11-14T00:00:00Z' }
+    consentHealth: { v: 1, text_version: '2026-12-02', at: '2026-11-14T00:00:00Z' }
   }, extra || {});
 }
 

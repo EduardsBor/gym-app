@@ -13,9 +13,12 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..');
 const dest = path.join(root, 'www');
+const { check: checkLegalPages } = require('./check-web-assets.js');
 
 const FILES = [
   'index.html',
+  'privacy.html',
+  'terms.html',
   'style.css',
   'theme.js',
   'manifest.json',
@@ -73,6 +76,7 @@ function copyDir(src, dst) {
   }
 }
 
+checkLegalPages(root);
 fs.rmSync(dest, { recursive: true, force: true });
 fs.mkdirSync(dest, { recursive: true });
 
@@ -146,4 +150,5 @@ function writeSentryArtifacts() {
 }
 
 const sentryOn = writeSentryArtifacts();
+checkLegalPages(dest);
 console.log('www/ ready (' + FILES.length + ' root files + ' + DIRS.join(', ') + '; sentry ' + (sentryOn ? 'enabled' : 'disabled') + ')');

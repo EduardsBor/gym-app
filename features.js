@@ -60,8 +60,8 @@ const HEALTH_NOTICE = {
       "возраст, пол, ограничения и отметки о боли;",
       "сводка пульса, расчётный расход калорий и способ расчёта."
     ],
-    "withdraw": "Изображения тела хранятся на устройстве. После отзыва согласия в Профиле следующая успешная синхронизация удалит перечисленные поля из облачной копии. История занятий сохранится. Копии, ранее полученные другими устройствами, могут остаться на них.",
-    "agree": "Даю явное согласие на обработку перечисленных данных и их синхронизацию после входа в аккаунт."
+    "withdraw": "Изображения тела хранятся на устройстве. После отзыва согласия в Профиле мы больше не отправляем перечисленные данные в облако. История занятий сохранится. Копии, ранее полученные другими устройствами, могут остаться на них.",
+    "agree": "Даю явное согласие на обработку и отправку перечисленных данных после входа в аккаунт, включая оценку калорий и сведения о том, как она получена."
   },
   "en": {
     "purpose": "With your consent, GymCaptain uses health data to select exercises, calculate training loads, estimate calories burned and show your progress.",
@@ -71,8 +71,8 @@ const HEALTH_NOTICE = {
       "age, sex, exercise limitations and pain flags;",
       "heart rate summaries, estimated calories burned and the calculation method."
     ],
-    "withdraw": "Body photos stay on your device. If you withdraw consent in Profile, the next successful sync removes these fields from your cloud copy. Your workout history stays available. Copies previously downloaded to other devices may remain on them.",
-    "agree": "I explicitly consent to GymCaptain processing the data listed above and syncing it after I sign in."
+    "withdraw": "Body photos stay on your device. If you withdraw consent in Profile, we stop sending the listed data to the cloud. Your workout history stays available. Copies previously downloaded to other devices may remain on them.",
+    "agree": "I explicitly consent to GymCaptain processing and syncing the data listed above after I sign in, including the calorie estimate and information about how it was obtained."
   },
   "lv": {
     "purpose": "Ar tavu piekrišanu GymCaptain izmanto veselības datus, lai izvēlētos vingrinājumus, aprēķinātu treniņu slodzi, novērtētu sadedzināto kaloriju daudzumu un parādītu tavu progresu.",
@@ -82,8 +82,8 @@ const HEALTH_NOTICE = {
       "vecumu, dzimumu, fiziskās slodzes ierobežojumus un atzīmes par sāpēm;",
       "pulsa kopsavilkumu, aprēķināto sadedzināto kaloriju daudzumu un aprēķina metodi."
     ],
-    "withdraw": "Ķermeņa fotoattēli paliek tavā ierīcē. Ja profilā atsauksi piekrišanu, nākamajā veiksmīgajā sinhronizācijas reizē norādītie dati tiks dzēsti no mākoņkopijas. Treniņu vēsture saglabāsies. Iepriekš citās ierīcēs lejupielādētās kopijas var tajās saglabāties.",
-    "agree": "Es nepārprotami piekrītu, ka GymCaptain apstrādā norādītos datus un pēc pieteikšanās kontā tos sinhronizē."
+    "withdraw": "Ķermeņa fotoattēli paliek tavā ierīcē. Ja profilā atsauksi piekrišanu, norādītos datus vairs nesūtīsim uz mākoni. Treniņu vēsture saglabāsies. Iepriekš citās ierīcēs lejupielādētās kopijas var tajās saglabāties.",
+    "agree": "Es nepārprotami piekrītu, ka GymCaptain pēc pieteikšanās kontā apstrādā un sinhronizē norādītos datus, tostarp kaloriju aprēķinu un informāciju par to, kā tas iegūts."
   }
 };
 function consentView(){const notice=HEALTH_NOTICE[LANG]||HEALTH_NOTICE.ru;$('#title').textContent='Согласие';app.innerHTML=`<div class="card consent"><div style="font-size:34px">🛡️</div><h2 style="margin-top:4px">Данные о здоровье</h2>
@@ -92,7 +92,7 @@ function consentView(){const notice=HEALTH_NOTICE[LANG]||HEALTH_NOTICE.ru;$('#ti
  <label class="li"><input type="checkbox" id="cs" style="width:28px;min-height:28px"><span class="grow">${notice.agree}</span></label>
  <button class="pri full" id="csok" disabled>Согласен — продолжить</button><button class="full" id="cspol" style="margin-top:8px">Политика конфиденциальности</button></div>
  <p class="mut">Без согласия раздел «Тело» не сохраняет никаких данных. Остальные функции работают как обычно.</p>`;
- $('#cs').onchange=e=>$('#csok').disabled=!e.target.checked;$('#csok').onclick=()=>{S.consentHealth={v:1,at:new Date().toISOString()};if(typeof mzLogHealthConsent==='function')mzLogHealthConsent('grant');save();toast('Согласие сохранено');body()};$('#cspol').onclick=()=>legal('privacy','body')}
+ $('#cs').onchange=e=>$('#csok').disabled=!e.target.checked;$('#csok').onclick=()=>{S.consentHealth={v:1,text_version:window.mzHealthConsentTextV,at:new Date().toISOString()};if(typeof mzLogHealthConsent==='function')mzLogHealthConsent('grant');save();toast('Согласие сохранено');body()};$('#cspol').onclick=()=>legal('privacy','body')}
 const _bodyForm=bodyForm;bodyForm=function(e){if(!S.consentHealth)return go('body');_bodyForm(e);if(can('girths'))return;
  // Free: only body weight is entered. Other fields are hidden, not removed, so saved values stay untouched.
  const m=$('#modal');if(!m||!m.querySelectorAll)return;m.querySelectorAll('[data-bf]').forEach(i=>{if(i.dataset.bf!=='weight'){const l=i.closest&&i.closest('label');if(l)l.style.display='none'}});

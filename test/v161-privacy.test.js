@@ -98,7 +98,7 @@ async function pushed(extra) {
   return { p: up[up.length - 1].row.payload, b };
 }
 
-const CONSENT = { v: 1, at: '2026-11-14T00:00:00Z' };
+const CONSENT = { v: 1, text_version: '2026-12-02', at: '2026-11-14T00:00:00Z' };
 // v160 plan items carry merged / swapped / limWarn; the device flag limSeen is set after the local confirmation
 const v161 = extra => seed(Object.assign({ limSeen: 1,
   program: [{ name: 'A', limWarn: [{ from: 'bwsq', to: 'step-bw', lim: ['k'], add: 2 }], items: [{ exId: 'step-bw', sets: 4, min: 8, max: 12, rest: 90, merged: 2 }, { exId: 'bp', sets: 3, min: 8, max: 12, rest: 120, swapped: 1 }] }] }, extra || {}));

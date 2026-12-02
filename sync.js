@@ -69,8 +69,12 @@
   function rememberPlan(){progSig=progSigOf();lastNext=S.next}
   // Локальные данные принадлежат другому аккаунту (вход сменили на этом устройстве).
   function foreignData(){return !!(user&&S.ownerUid&&S.ownerUid!==user.id&&hasLocalData())}
+  function clearObsoleteConsent(){
+    if(S.consentHealth&&!hasEffectiveHealthConsent(S.consentHealth,S.healthConsentRevokedAt)) S.consentHealth=null;
+  }
   function adoptLS(){
     try{const cur=JSON.parse(localStorage.getItem('gym')||'null');if(cur) Object.keys(cur).forEach(k=>{S[k]=cur[k]})}catch(e){}
+    clearObsoleteConsent();
   }
   function payloadOf(src){
     const p=JSON.parse(JSON.stringify(src));
@@ -113,16 +117,10 @@
     delete p.limLog;
   }
   // Облако без ограничений не должно стирать их на этом устройстве.
-  function keepLocalLimits(L){
-    if(!L) return;
-    if(S.prof&&typeof S.prof==='object'&&S.prof.lim===undefined&&L.lim) S.prof.lim=L.lim;
-    if(S.prof&&typeof S.prof==='object'&&S.prof.sex===undefined&&L.sex) S.prof.sex=L.sex;
-    if(Array.isArray(S.why)&&L.why&&!S.why.some(isLimWhy)) S.why=S.why.concat(L.why.filter(isLimWhy));
-    if(Array.isArray(S.why)&&L.why&&!S.why.some(isSexWhy)) S.why=S.why.concat(L.why.filter(isSexWhy));
-    // A scrubbed cloud copy must not erase the same workout's local health summary.
+  function restoreWorkoutHealth(byId){
     (S.workouts||[]).forEach(w=>{
       if(!w||w.id==null) return;
-      const saved=L.workoutHealth.get(w.id);
+      const saved=byId.get(w.id);
       if(!saved) return;
       if(w.hr===undefined&&saved.hr!==undefined) w.hr=saved.hr;
       if(w.kcal===undefined&&w.kcalSource===undefined){
@@ -130,6 +128,15 @@
         if(saved.kcalSource!==undefined) w.kcalSource=saved.kcalSource;
       }
     });
+  }
+  function keepLocalLimits(L){
+    if(!L) return;
+    if(S.prof&&typeof S.prof==='object'&&S.prof.lim===undefined&&L.lim) S.prof.lim=L.lim;
+    if(S.prof&&typeof S.prof==='object'&&S.prof.sex===undefined&&L.sex) S.prof.sex=L.sex;
+    if(Array.isArray(S.why)&&L.why&&!S.why.some(isLimWhy)) S.why=S.why.concat(L.why.filter(isLimWhy));
+    if(Array.isArray(S.why)&&L.why&&!S.why.some(isSexWhy)) S.why=S.why.concat(L.why.filter(isSexWhy));
+    // A scrubbed cloud copy must not erase the same workout's local health summary.
+    restoreWorkoutHealth(L.workoutHealth);
     // Без согласия облако без отметок «боль» не должно стирать их в истории на этом устройстве.
     (L.pain||[]).forEach(p=>{
       const w=(S.workouts||[]).find(x=>x&&x.id===p.id);if(!w||!w.items) return;
@@ -179,10 +186,11 @@
   }
   // P-307: health-consent withdrawal always wins. Compare grant.at vs the latest revocation timestamp.
   function tsAt(v){if(v==null||v==='')return 0;if(typeof v==='number'&&isFinite(v)&&v>0)return v;const t=Date.parse(v);return isFinite(t)?t:0}
-  function consentGrantAt(c){return c&&c.at?tsAt(c.at):0}
+  const HEALTH_CONSENT_TEXT_V='2026-12-02';
+  function consentGrantAt(c){return hasEffectiveHealthConsent(c,null)?tsAt(c.at):0}
   // GC-168-01: validate at the upload boundary, including the latest local revocation.
   function hasEffectiveHealthConsent(c,revokedAt){
-    if(!c||typeof c!=='object'||Array.isArray(c)||c.v!==1||typeof c.at!=='string') return false;
+    if(!c||typeof c!=='object'||Array.isArray(c)||c.v!==1||c.text_version!==HEALTH_CONSENT_TEXT_V||typeof c.at!=='string') return false;
     const grant=tsAt(c.at),rev=tsAt(revokedAt);
     if(!grant||(revokedAt!=null&&revokedAt!==''&&!rev)) return false;
     return grant>rev;
@@ -283,6 +291,10 @@
       const v=pick(k);if(v!==undefined) S[k]=v;
     });
     applyHealthConsent(locCons,locRev,R.consentHealth,R.healthConsentRevokedAt);
+    // Equal-timestamp history can select a local copy scrubbed before re-consent.
+    if(S.consentHealth&&hasEffectiveHealthConsent(R.consentHealth,S.healthConsentRevokedAt)){
+      restoreWorkoutHealth(new Map((R.workouts||[]).filter(w=>w&&w.id!=null).map(w=>[w.id,w])));
+    }
     keepEarliestDemo(S.demoStart,R.demoStart);
     if(S.consentHealth||R.consentHealth){['height','weightKg','age'].forEach(k=>{const h=pick(k);if(h!==undefined) S[k]=h})}
     keepLocalLimits(LL);
@@ -293,7 +305,7 @@
     S.updatedAt=Math.max(S.updatedAt||0,remoteAt||0,Date.now());
     seedFirstWorkoutFlag();
   }
-  const HEALTH_CONSENT_TEXT_V='2026-12-02';
+
   function isAccountDeletedErr(e){
     const m=(e&&(e.message||e.code||e.code_||e))+'';
     return /account_deleted/i.test(m);
@@ -351,6 +363,8 @@
     }catch(e){}
     return false;
   }
+  // A legacy grant has no record of acceptance of the expanded text. Keep local measurements.
+  clearObsoleteConsent();
   window.mzLogHealthConsent=queueHealthConsent;
   window.mzHealthConsentTextV=HEALTH_CONSENT_TEXT_V;
 
@@ -1052,12 +1066,13 @@
     $('#title').textContent='Вход';$('#nav').classList.add('hidden');
     const off=typeof navigator!=='undefined'&&navigator.onLine===false;
     const locked=!READY;
+    const legalTarget=isNativeApp()?'':' target="_blank" rel="noopener"';
     const googleBtn=(!locked&&CFG&&CFG.googleAuth)?'<button class="pri full" id="mzgoogle" style="margin:4px 0 0;padding:16px;font-size:18px;font-weight:700">Войти через Google</button><p class="mut" id="mzgnote" style="margin:6px 0 12px;text-align:center">Новый аккаунт создастся автоматически</p>':'';
     app.innerHTML=`<div class="card" id="mzgate"><h2 style="margin-top:0">Вход</h2>
       ${googleBtn}
       <p class="mut" style="margin:0">Войди или создай аккаунт: программа, история и рекорды сохранятся в облаке. Данные, которые уже есть на этом устройстве, не пропадут.</p></div>
       ${locked?'<div class="card" id="mzcloudoff"><p class="mut" style="margin:0">Облако недоступно. Вход сейчас невозможен. Попробуй позже.</p></div>':accountHTML()}
-      <p class="mut" id="mzlegal" style="font-size:12px;text-align:center;margin:4px 0 16px"><a href="privacy.html" target="_blank" rel="noopener" style="color:inherit">Конфиденциальность</a> · <a href="terms.html" target="_blank" rel="noopener" style="color:inherit">Условия</a></p>
+      <p class="mut" id="mzlegal" style="font-size:12px;text-align:center;margin:4px 0 16px"><a href="privacy.html"${legalTarget} style="color:inherit">Конфиденциальность</a> · <a href="terms.html"${legalTarget} style="color:inherit">Условия</a></p>
       ${off&&!locked?'<div class="card" id="mznetoff"><p class="mut" style="margin-top:0">Нет сети. Войти можно, когда появится интернет.</p></div>':''}`;
     if(!locked) bindAccount();
     if($('#mzgoogle')) $('#mzgoogle').onclick=doGoogle;
