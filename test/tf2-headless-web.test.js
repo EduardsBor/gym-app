@@ -1982,6 +1982,7 @@ test('finish reviews manual unchecked sets only, from the workout list and exerc
       click('#fin2');
       const prompted=!!q('#draft-keep')&&!q('#modal').classList.contains('hidden');
       if(prompted){
+        if(mode==='keep')R.keepQuestion=q('#modal h2').textContent;
         if(mode==='incomplete')R.incompleteDisabled=q('#draft-keep').disabled;
         click('#draft-back');
         if(!S.active)throw Error('Return lost the workout');
@@ -1997,6 +1998,7 @@ test('finish reviews manual unchecked sets only, from the workout list and exerc
   assert.equal(result.plan[0],false);
   assert.equal(result.plan[1].length,1);
   assert.equal(result.keep[0],true);
+  assert.match(result.keepQuestion,/37,5 кг × 9\. Записать его\?/);
   assert.deepEqual(result.keep[1][1],[37.5,9]);
   assert.equal(result.drop[0],true);
   assert.equal(result.drop[1].length,1);

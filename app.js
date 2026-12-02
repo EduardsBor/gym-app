@@ -864,10 +864,13 @@ function reviewWorkoutDrafts(A,finish){
  }
  if(!drafts.length)return false;
  const ready=({it,s})=>Number.isFinite(+s.r)&&+s.r>0&&(s.w!==''||exNoW(it.exId,it));
- const detail=({it,k,s})=>esc(exBy(it.exId).name)+' · №'+(k+1)+' · '+(s.w!==''?esc(s.w)+' кг × ':'')+(s.r!==''?esc(s.r):'—');
+ const dose=({it,s})=>(s.w!==''&&!exNoW(it.exId,it)?esc(Number(s.w).toLocaleString(LOC))+' кг × ':'')+(s.r!==''?esc(s.r):'—');
+ const detail=d=>esc(catalogT(exBy(d.it.exId).name))+' · №'+(d.k+1)+' · '+dose(d);
+ const single=drafts.length===1;
+ const heading=single?catalogT('В упражнении')+' «'+esc(catalogT(exBy(drafts[0].it.exId).name))+'» '+catalogT('остался подход')+' '+dose(drafts[0])+'. '+catalogT('Записать его?'):catalogT('Остались введённые подходы. Записать их?');
  const m=$('#modal');
- m.innerHTML='<div class="sheet"><h2>Остались введённые подходы. Записать их?</h2>'+
-  drafts.map(d=>'<p>'+detail(d)+'</p>').join('')+
+ m.innerHTML='<div class="sheet"><h2>'+heading+'</h2>'+
+  (single?'':drafts.map(d=>'<p>'+detail(d)+'</p>').join(''))+
   (drafts.every(ready)?'':'<p class="mut">Для записи заполни вес и повторы.</p>')+
   '<button class="pri full" id="draft-keep"'+(drafts.every(ready)?'':' disabled')+'>Записать и завершить</button><button class="full" id="draft-drop">Завершить без этих подходов</button><button class="full" id="draft-back">Вернуться к тренировке</button></div>';
  m.classList.remove('hidden');

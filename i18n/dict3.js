@@ -1,5 +1,8 @@
 // Stage 2 strings: account, sync, analytics. [ru, en, lv] — LV needs native review.
 const DICT3=[
+["В упражнении","In exercise","Vingrinājumā"],
+["остался подход","there is an unlogged set of","palicis nesaglabāts piegājiens"],
+["Записать его?","Log it?","Vai to saglabāt?"],
 ["Остались введённые подходы. Записать их?","You have entered sets that are not logged. Log them?","Ir ievadīti, bet nesaglabāti piegājieni. Vai tos saglabāt?"],
 ["Для записи заполни вес и повторы.","Enter weight and reps to log the set.","Lai saglabātu piegājienu, ievadi svaru un atkārtojumu skaitu."],
 ["Записать и завершить","Log and finish","Saglabāt un pabeigt"],
