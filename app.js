@@ -1570,7 +1570,7 @@ if('serviceWorker'in navigator){const had=!!navigator.serviceWorker.controller;l
 document.addEventListener('DOMContentLoaded',()=>{
  const start=()=>{go('today');
   if(S_BROKEN)setTimeout(()=>alert(S_RO?'Сохранённые данные повреждены и не читаются. Приложение открыто без записи, чтобы их не затереть. Освободи место в браузере и перезапусти.':'Сохранённые данные были повреждены и не прочитались. Их копия сохранена на устройстве (gym_broken). Восстанови данные из резервной копии или войди в аккаунт.'),300)};
- Promise.resolve(typeof histReady!=='undefined'?histReady:null).catch(()=>{})
+ window.gymBootReady=Promise.resolve(typeof histReady!=='undefined'?histReady:null).catch(()=>{})
   .then(()=>typeof preloadSavedBlock==='function'&&S&&S.block?preloadSavedBlock(S.block.id):null)
   .then(start);
 });

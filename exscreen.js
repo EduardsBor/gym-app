@@ -151,7 +151,7 @@ function exAdvanceTick(pending){
    document.hidden||document.querySelector('#modal:not(.hidden)')||
    exHkey(exList()[EXS.pos+1])!==pending.next){exCancelAdvance();return}
  const remaining=Math.max(0,pending.until-Date.now());
- if(!remaining){const onTime=Date.now()-pending.until<650;exCancelAdvance();if(onTime)exStep(1);return}
+ if(!remaining){exCancelAdvance();exStep(1);return}
  const n=$('#exadvance-count');if(n)n.textContent=String(Math.ceil(remaining/1000));
  pending.timer=setTimeout(()=>exAdvanceTick(pending),Math.min(remaining,1000));
 }

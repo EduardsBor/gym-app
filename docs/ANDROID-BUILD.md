@@ -13,7 +13,7 @@
 
 ## Кандидат закрытой беты для прямой установки
 
-Версию устанавливает `android/app/build.gradle`. После выданной сборки 184 текущий кандидат — 1.0.185 (`versionCode 185`). Сборка веб-файлов берёт эти значения из Gradle для строки в профиле Android.
+Версию устанавливает `android/app/build.gradle`. После выданной сборки 185 текущий кандидат — 1.0.186 (`versionCode 186`). Сборка веб-файлов берёт эти значения из Gradle для строки в профиле Android.
 
 В чистой копии нужного коммита с Node 24, JDK 21 и Android SDK 36 выполните:
 
@@ -27,10 +27,10 @@ cd android
 Для обновления старой прямой беты используйте тот же сертификат. Отпечаток SHA-256 ранее выданной сборки 181 — `b2456d2ccc176a3bef1f0d1520c5faec33a7b0908261c576253b19ee21b079c1`. Поместите готовый APK рядом с отчётом по этому коммиту. Команды Android Build Tools ниже запрашивают пароль интерактивно:
 
 ```sh
-apksigner sign --ks "$GC_BETA_KEYSTORE" --out GymCaptain-1.0.185-vc185.apk app/build/outputs/apk/release/app-release-unsigned.apk
-apksigner verify --verbose --print-certs GymCaptain-1.0.185-vc185.apk
-aapt dump badging GymCaptain-1.0.185-vc185.apk
-sha256sum GymCaptain-1.0.185-vc185.apk
+apksigner sign --ks "$GC_BETA_KEYSTORE" --out GymCaptain-1.0.186-vc186.apk app/build/outputs/apk/release/app-release-unsigned.apk
+apksigner verify --verbose --print-certs GymCaptain-1.0.186-vc186.apk
+aapt dump badging GymCaptain-1.0.186-vc186.apk
+sha256sum GymCaptain-1.0.186-vc186.apk
 ```
 
 Перед передачей запишите коммит, номер версии, отпечаток подписанта и контрольную сумму APK. Для проверки обновления на тестовом телефоне установите APK поверх прежнего через `adb install -r` и проверьте историю и начатую тренировку.
@@ -44,7 +44,7 @@ sha256sum GymCaptain-1.0.185-vc185.apk
 ## Что уже есть / что ещё нет
 
 - Иконка и сплеш — стандартные от Capacitor. Подставить свои, когда Бизнес сдаст **B-409**.
-- Подпись release/keystore и загрузка в Play — позже (**A-502**, **A-506**). Сейчас только debug APK.
+- Релизная подпись и загрузка в Play — позже (**A-502**, **A-506**). Прямой кандидат закрытой беты подписывается прежним тестовым сертификатом; это отдельный канал от будущего Play.
 - Health Connect и серверный статус подписки — позже, не в этой задаче (A-501).
 
 ## Сборка debug APK

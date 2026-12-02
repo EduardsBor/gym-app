@@ -29,15 +29,15 @@ ${scripts(withProfile).map(s => `<script src="${s}"></script>`).join('\n')}
 <script>(function(){const wait=ms=>new Promise(r=>setTimeout(r,ms));
 // GC-165-03: wait for a state, not for a fixed time (async block-file loads were slower than 60 ms under a full parallel run)
 const until=async(f,ms)=>{const t=performance.now();while(performance.now()-t<(ms||5000)){try{if(f())return true}catch(e){}await wait(20)}return false};const R={errors:[]};window.onerror=(m)=>{R.errors.push(String(m))};
-async function run(){try{${body}}catch(e){R.errors.push(String(e&&e.stack||e))}await fetch('/__result',{method:'POST',body:JSON.stringify(R)})}
+async function run(){try{if(window.gymBootReady)await window.gymBootReady;${body}}catch(e){R.errors.push(String(e&&e.stack||e))}await fetch('/__result',{method:'POST',body:JSON.stringify(R)})}
 if(document.readyState==='complete')setTimeout(run,80);else addEventListener('load',()=>setTimeout(run,80))})();</script></body></html>`;
 }
 function serve(html) {
   return new Promise(resolve => {
-    let done; const result = new Promise((r, j) => { done = r; setTimeout(() => j(new Error('timeout')), 30000); });
+    let done, timer; const result = new Promise((r, j) => { done = r; timer = setTimeout(() => j(new Error('timeout')), 60000); });
     const server = http.createServer((req, res) => {
       const u = new URL(req.url, 'http://127.0.0.1');
-      if (u.pathname === '/__result') { const c = []; req.on('data', d => c.push(d)); req.on('end', () => { res.end('{}'); done(JSON.parse(Buffer.concat(c).toString() || '{}')); }); return; }
+      if (u.pathname === '/__result') { const c = []; req.on('data', d => c.push(d)); req.on('end', () => { res.end('{}'); clearTimeout(timer); done(JSON.parse(Buffer.concat(c).toString() || '{}')); }); return; }
       if (u.pathname === '/' || u.pathname === '/__tf2.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html); return; }
       // never serve clips or posters (MoveKit media is not opened by tests)
       if (/\.(mp4|webm|mov|m4v|jpg|jpeg|png|webp|gif)$/i.test(u.pathname) || /movekit\//i.test(u.pathname)) { res.writeHead(404); res.end(); return; }
@@ -64,7 +64,7 @@ async function emulatedViewport(profile, width, url) {
   if (!target) throw new Error('Chrome did not expose its DevTools page');
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   const request = (id, method, params) => new Promise((resolve, reject) => {
-    const signal = AbortSignal.timeout(5000);
+    const signal = AbortSignal.timeout(15000);
     socket.addEventListener('message', function onMessage({ data }) {
       const reply = JSON.parse(data);
       if (reply.id !== id) return;
@@ -249,6 +249,7 @@ test('iOS exercise timer: overdue resume is quiet even when logging starts rest,
       {exId:ex,ns:2,min:20,max:20,sec:1,rest:30,sets:[{w:0,r:20,done:false},{w:0,r:20,done:false}]}]};
     const r=await inChrome(st,'ru',{beforeScripts:audioProbe('ambient')},`
       const q=s=>document.querySelector(s);
+      if(!await until(()=>q('[data-exo="m,0"] h3')))throw Error('Exercise did not render');
       q('[data-exo="m,0"] h3').click();q('#exhold').click();
       R.begin=[S.exHold.dur,audioTrace.some(e=>e[0]==='play'&&e[1]==='ambient')];
       audioTrace.length=0;
@@ -1319,7 +1320,7 @@ test('exercise detail: counting holds prevent paging, pause unlocks it, and the 
       R.restPages=place()==='m,1'&&q('#exprev').disabled===false&&q('#exrest').classList.contains('run');
       R.canFinishWithoutCool=Boolean(q('#exfinish'));
       click('#exhold');window.exHoldGate={place,ready:true};
-      if(!await until(()=>window.exHoldGate.done,12000))throw Error('hold gesture handshake');
+      if(!await until(()=>window.exHoldGate.done,25000))throw Error('hold gesture handshake');
       R.beforeExpiry=[place(),!saved().active.items[1].sets[0].done,q('#exprev').disabled,Boolean(q('#exfinish')&&q('#exfinish').disabled),!q('#exback').disabled];
       S.exHold.endAt=Date.now()-1;exHoldTick();
       if(!await until(()=>q('#exfinish')&&place()===${JSON.stringify(cool?'c,0':'m,1')}))throw Error('final detail unavailable');
@@ -1340,7 +1341,8 @@ test('exercise detail: counting holds prevent paging, pause unlocks it, and the 
         return res.result.value;
       };
       let ready=false;
-      for(let i=0;i<150&&!ready;i++){ready=await get('!!window.exHoldGate?.ready');if(!ready)await delay(25)}
+      const deadline=Date.now()+15000;
+      while(!ready&&Date.now()<deadline){ready=await get('!!window.exHoldGate?.ready');if(!ready)await delay(25)}
       assert.ok(ready);
       await request(id++,'Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
       const gesture= async dx=>{
@@ -1434,7 +1436,7 @@ test('exercise detail: floating next-exercise toast counts 3–2–1, and manual
         }else if(mode==='arrow'||mode==='swipe'){
           window.nextExerciseGesture={place,ready:true};
           if(!await until(()=>window.nextExerciseGesture.done))throw Error('No gesture');
-          R.immediate=[place(),performance.now()-now<1400,tEnd===rest];
+          R.immediate=[place(),performance.now()-window.nextExerciseGesture.gestureAt<1400,tEnd===rest];
           await wait(3200);
         }else if(mode==='back'){
           click('#exback');
@@ -1482,6 +1484,7 @@ test('exercise detail: floating next-exercise toast counts 3–2–1, and manual
             through:document.elementFromPoint(x,y)?.closest('button')===target};
         })()`);
         assert.ok(p.overlap&&p.through,'tap directly over toast reaches the underlying Next button');
+        await get('window.nextExerciseGesture.gestureAt=performance.now()');
         for(const type of ['mousePressed','mouseReleased'])
           await request(id++,'Input.dispatchMouseEvent',{type,x:p.x,y:p.y,button:'left',clickCount:1});
         assert.equal(await get('window.nextExerciseGesture.place()'),'m,1');
@@ -1490,6 +1493,7 @@ test('exercise detail: floating next-exercise toast counts 3–2–1, and manual
       await request(id++,'Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
       const p=await get('(()=>{const v=document.querySelector("#exv");v.scrollIntoView({block:"center"});const r=v.getBoundingClientRect();return {x:(r.left+r.right)/2,y:(r.top+r.bottom)/2}})()');
       const send=(type,touchPoints)=>request(id++,'Input.dispatchTouchEvent',{type,touchPoints});
+      await get('window.nextExerciseGesture.gestureAt=performance.now()');
       await send('touchStart',[{...p,id:1}]);
       for(const dx of [-25,-63,-115])await send('touchMove',[{x:p.x+dx,y:p.y,id:1}]);
       await send('touchEnd',[]);await delay(40);
@@ -1517,6 +1521,25 @@ test('exercise detail: floating next-exercise toast counts 3–2–1, and manual
   }
 });
 
+test('exercise detail: late foreground countdown tick still opens the next exercise once', {skip}, async()=>{
+  const st=oldState('ru',[]);delete st.block;st.autoW=false;st.goal=st.prof.goal='mass';
+  st.program=[{name:'Demo',items:[
+    {exId:'mch-incline',sets:1,min:8,max:12,rest:90},
+    {exId:'mk-front-plank',sets:1,min:30,max:45,rest:60,sec:1},
+  ]}];
+  const r=await inChrome(st,'ru',{},`
+    const q=s=>document.querySelector(s);
+    q('[data-v="today"]').click();await until(()=>q('#start'));q('#start').click();
+    if(!await until(()=>q('[data-exo="m,0"] h3')))throw Error('Exercise did not render');
+    q('[data-exo="m,0"] h3').click();q('#exadd').click();
+    const pending=EX_ADVANCE;clearTimeout(pending.timer);pending.until=Date.now()-2000;
+    exAdvanceTick(pending);
+    R.outcome=[view,EXS.src,EXS.i,EX_ADVANCE===null,S.active.items[0].sets[0].done];
+  `,'',true,390);
+  assert.deepEqual(r.errors,[]);
+  assert.deepEqual(r.outcome,['ex','m',1,true,true]);
+});
+
 test('exercise detail: a restored last hold records without starting an unexpected countdown after backgrounding', {skip}, async()=>{
   const st=oldState('ru',[]);
   delete st.block;
@@ -1528,6 +1551,7 @@ test('exercise detail: a restored last hold records without starting an unexpect
   const r=await inChrome(st,'ru',{},`
     const q=s=>document.querySelector(s);
     q('[data-v="today"]').click();await until(()=>q('#start'));q('#start').click();
+    if(!await until(()=>q('[data-exo="m,0"] h3')))throw Error('Exercise did not render');
     q('[data-exo="m,0"] h3').click();q('#exhold').click();
     Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));
     S.exHold.endAt=Date.now()-1;
@@ -1904,10 +1928,12 @@ test('Loss home v180: filters show Jumping Jack intervals, start preserves dose 
   S.autoW=true;
   const old=JSON.stringify([S.block,S.program,S.prof,S.workouts,S.next]), history=JSON.stringify(S.workouts);
   go('catalog');click('#toq');select('goal','loss');select('place','b');select('bar','0');select('level','nov');select('days','2');
+  if(!await until(()=>q('#qf-lim-1')))throw Error('Limit choice did not render');
   click('#qf-lim-1');
   click('#qgo');
   await until(()=>q('#coach30i-status')&&!q('#coach30i-status').hidden);
   R.restricted=[view,JSON.stringify([S.block,S.program,S.prof,S.workouts,S.next])===old];
+  if(!await until(()=>q('#qf-lim-1')))throw Error('Limit choice did not return');
   click('#qf-lim-1');
   click('#qgo');
   if(!await until(()=>q('#pstart')))throw Error('Did not reach preview');

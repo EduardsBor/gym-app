@@ -2,7 +2,7 @@
 
 // Independent release expectation; do not read the production value here.
 // Update this one fixture with the next service-worker cache bump.
-const expectedCacheName = 'moyzal-v185-n2-legal-ui';
+const expectedCacheName = 'moyzal-v186-n2-legal-ui';
 const expectedCacheDeclaration = new RegExp(`^var SW_CACHE='${expectedCacheName}';\\s*$`);
 
 module.exports = { expectedCacheDeclaration, expectedCacheName };

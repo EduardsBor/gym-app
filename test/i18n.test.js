@@ -45,7 +45,7 @@ test('D-209: APP_VERSION is 1.0; stale 68 / version 30 texts are gone', () => {
   assert.match(read('sw.js'), /const C=SW_CACHE/);
   assert.equal(sw.includes("C='moyzal-v59'"), false);
   assert.equal(lib.includes('20 базовых упражнений'), false);
-  assert.match(gradle, /versionName "1\.0\.185"/);
+  assert.match(gradle, /versionName "1\.0\.186"/);
   assert.equal(legal.includes('eu-west-1'), false);
   assert.equal(legal.includes('Ireland'), false);
   assert.match(legal, /eu-central-1/);
