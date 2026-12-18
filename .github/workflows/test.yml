@@ -18,7 +18,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 26
+          node-version: '26.15.1'
+      - name: Node.js version
+        run: node --version
       - name: Chrome path
         shell: bash
         run: |
