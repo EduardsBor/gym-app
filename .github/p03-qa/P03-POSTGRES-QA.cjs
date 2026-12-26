@@ -10,7 +10,7 @@ const port = 55437;
 const blobs = {
   'schema-draft.sql': 'a1bcad4de1a9b17d8c5eac44f46c32f762c3b345',
   'expiry-draft.sql': 'cbcc0fa2a6f766c7929fbaa917d85af24d1d9d22',
-  'rollback-draft.sql': 'c5e73c3bcd097527e1a89680280d6f6f43e56e',
+  'rollback-draft.sql': 'c5e73c3bcd097527e1a89680280d6f6f6f43e56e',
   'receiver.cjs': '48da477107e127a3f3f480e477bc94995416210c',
   'request.cjs': '9a24aee23e8e7be8865339d2321a8ea6336e1c5e'
 };
@@ -24,23 +24,35 @@ const pause = () => {
 const pass = label => console.log('PASS', label);
 let stage = 'preflight';
 
+function preflight(check, verify) {
+  stage = 'preflight/' + check;
+  verify();
+}
+
 async function main() {
   const [socketArg, sourceArg] = process.argv.slice(2);
-  assert(process.platform !== 'win32' && socketArg && sourceArg && path.isAbsolute(socketArg));
-  assert(!Object.keys(process.env).some(k => k.startsWith('PG')), 'clear PG environment');
+  preflight('platform', () => assert(process.platform !== 'win32'));
+  preflight('socket-argument', () => assert(socketArg));
+  preflight('source-argument', () => assert(sourceArg));
+  preflight('socket-absolute', () => assert(path.isAbsolute(socketArg)));
+  preflight('pg-environment', () => assert(!Object.keys(process.env).some(k => k.startsWith('PG'))));
+  stage = 'preflight/socket-realpath';
   const socket = fs.realpathSync(socketArg);
+  stage = 'preflight/socket-directory-stat';
   const st = fs.statSync(socket);
-  assert.equal(st.mode & 0o777, 0o700);
-  assert.equal(st.uid, process.getuid());
-  assert(fs.statSync(path.join(socket, '.s.PGSQL.' + port)).isSocket());
+  preflight('socket-directory-mode', () => assert.equal(st.mode & 0o777, 0o700));
+  preflight('socket-directory-owner', () => assert.equal(st.uid, process.getuid()));
+  preflight('socket-file', () => assert(fs.statSync(path.join(socket, '.s.PGSQL.' + port)).isSocket()));
   const source = path.resolve(sourceArg, '.github/p03-qa');
   const contents = {};
   for (const [file, hash] of Object.entries(blobs)) {
+    stage = 'preflight/read-' + file;
     const bytes = fs.readFileSync(path.join(source, file));
     const blob = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
-    assert.equal(blob, hash, file);
+    preflight('blob-' + file, () => assert.equal(blob, hash));
     contents[file] = bytes.toString('utf8');
   }
+  stage = 'preflight/load-dependencies';
   const {Pool} = require('pg');
   const {receiver, postgres} = require(path.join(source, 'receiver.cjs'));
   const {localExchange} = require(path.join(source, 'request.cjs'));
@@ -57,16 +69,40 @@ async function main() {
   const rowsFor = id => one('SELECT count(*)::int v FROM p03_private.milestone WHERE participant_id=$1',[id]);
   const markerCount = () => one('SELECT count(*)::int v FROM p03_private.revoked');
   try {
-    assert(await one("SELECT inet_server_addr() IS NULL AND current_database()=$1 AND current_user='p03_qa_owner' AND current_setting('listen_addresses')='' AND current_setting('cluster_name')='p03_offline_4b5d8246' v",[dbName]));
-    assert(await one("SELECT to_regnamespace('p03_private') IS NULL AND to_regclass('public.p03_qa_workouts') IS NULL AND to_regclass('public.events') IS NULL AND EXISTS (SELECT FROM pg_extension WHERE extname='pg_cron') v"));
+    stage = 'preflight/cluster-query';
+    const {rows:[cluster]} = await q(`SELECT
+      inet_server_addr() IS NULL AS unix_socket,
+      current_database()=$1 AS target_database,
+      current_user='p03_qa_owner' AS owner_role,
+      current_setting('listen_addresses')='' AS tcp_disabled,
+      current_setting('cluster_name')='p03_offline_4b5d8246' AS cluster_name`,[dbName]);
+    for (const check of ['unix_socket','target_database','owner_role','tcp_disabled','cluster_name'])
+      preflight(check, () => assert.equal(cluster?.[check],true));
+
+    stage = 'preflight/empty-target-query';
+    const {rows:[empty]} = await q(`SELECT
+      to_regnamespace('p03_private') IS NULL AS private_schema_absent,
+      to_regclass('public.p03_qa_workouts') IS NULL AS fixture_table_absent,
+      to_regclass('public.events') IS NULL AS public_events_absent,
+      EXISTS (SELECT FROM pg_extension WHERE extname='pg_cron') AS cron_installed`);
+    for (const check of ['private_schema_absent','fixture_table_absent','public_events_absent','cron_installed'])
+      preflight(check, () => assert.equal(empty?.[check],true));
+
+    stage = 'preflight/fixture-roles-absent';
     assert.equal(await one('SELECT count(*)::int v FROM pg_roles WHERE rolname=ANY($1)',[names]),0);
+    stage = 'preflight/create-fixture-roles';
     for (const name of names) await q('CREATE ROLE ' + name + ' LOGIN NOINHERIT');
+    stage = 'preflight/apply-schema';
     await q(contents['schema-draft.sql']);
+    stage = 'preflight/create-workout-fixture';
     await q("CREATE TABLE public.p03_qa_workouts (label text PRIMARY KEY, reps int); INSERT INTO public.p03_qa_workouts VALUES ('A',8),('B',11)");
     const history = async () => (await q('SELECT label,reps FROM public.p03_qa_workouts ORDER BY label')).rows;
+    stage = 'preflight/read-workout-fixture';
     const initialHistory = await history();
     const ingest = pool('p03_ingest'), purge = pool('p03_purge');
+    stage = 'preflight/ingest-session-role';
     assert.equal((await ingest.query('SELECT session_user u')).rows[0].u,'p03_ingest');
+    stage = 'preflight/purge-session-role';
     assert.equal((await purge.query('SELECT session_user u')).rows[0].u,'p03_purge');
 
     stage = 'effective rights';
