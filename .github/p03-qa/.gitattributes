@@ -1,0 +1,3 @@
+*.sql -text
+*.cjs -text
+run.sh text eol=lf

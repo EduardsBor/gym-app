@@ -1,0 +1,31 @@
+name: P03 isolated PostgreSQL QA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'EduardsBor/gym-app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Confirm manual main run in the approved repository
+        shell: bash
+        run: |
+          [[ "$GITHUB_REPOSITORY" == EduardsBor/gym-app && "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.1'
+      - name: Install PostgreSQL and pg_cron on the runner
+        run: |
+          test -x /usr/lib/postgresql/16/bin/initdb
+          sudo apt-get update
+          sudo apt-get install -y --no-upgrade --no-install-recommends postgresql-16-cron
+      - name: Run the guarded PostgreSQL QA harness
+        run: bash .github/p03-qa/run.sh
