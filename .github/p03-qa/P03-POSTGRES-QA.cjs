@@ -256,15 +256,20 @@ async function main() {
     await q('GRANT SELECT ON cron.job TO p03_purge');
     await q('GRANT EXECUTE ON FUNCTION cron.schedule(text,text,text) TO p03_purge');
     await purge.query(contents['expiry-draft.sql']);
-    const job = await one("SELECT jobid v FROM cron.job WHERE jobname='p03-expiry-v1' AND username='p03_purge' AND schedule='*/15 * * * *' AND database=current_database() AND active");
+    stage = 'cron retention/schedule record';
+    const job = (await q("SELECT jobid v FROM cron.job WHERE jobname='p03-expiry-v1' AND username='p03_purge' AND schedule='*/15 * * * *' AND database=current_database() AND active")).rows[0]?.v;
     assert(job);
+    stage = 'cron retention/wait for first completed run';
     const until = Date.now()+16*60000;
     let run;
     do {
-      run = await one("SELECT status v FROM cron.job_run_details WHERE jobid=$1 AND status IN ('succeeded','failed') ORDER BY runid DESC LIMIT 1",[job]);
+      // Before its first scheduled tick the job legitimately has no history row.
+      run = (await q("SELECT status v FROM cron.job_run_details WHERE jobid=$1 AND status IN ('succeeded','failed') ORDER BY runid DESC LIMIT 1",[job])).rows[0]?.v;
       if (!run) await sleep(2500);
     } while (!run && Date.now()<until);
+    stage = 'cron retention/completed run status';
     assert.equal(run,'succeeded');
+    stage = 'cron retention';
     // The owner measures stored rows, independent of the purge role visibility.
     assert.equal(await one("SELECT (now() AT TIME ZONE 'UTC')::date::text v"),seedDay,
       'Cron run crossed UTC midnight; the -27 sample could have aged into eligibility');
