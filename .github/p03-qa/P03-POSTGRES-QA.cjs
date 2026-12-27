@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {randomUUID, randomBytes, createHash} = require('node:crypto');
+const {randomUUID, randomBytes, createHash, createHmac} = require('node:crypto');
 const {setTimeout: sleep} = require('node:timers/promises');
 const DAY = 86400000;
 const dbName = 'p03_qa_4b5d8246';
@@ -11,7 +11,7 @@ const blobs = {
   'schema-draft.sql': 'a1bcad4de1a9b17d8c5eac44f46c32f762c3b345',
   'expiry-draft.sql': 'cbcc0fa2a6f766c7929fbaa917d85af24d1d9d22',
   'rollback-draft.sql': 'c5e73c3bcd097527e1a89680280d6f6f6f43e56e',
-  'receiver.cjs': '48da477107e127a3f3f480e477bc94995416210c',
+  'receiver.cjs': '71ada854b1b7f58934274e776bf2756d3f5e37f8',
   'request.cjs': '9a24aee23e8e7be8865339d2321a8ea6336e1c5e'
 };
 const names = ['anon','authenticated','service_role','p03_ingest','p03_purge','p03_qa_unprivileged'];
@@ -27,6 +27,35 @@ let stage = 'preflight';
 function preflight(check, verify) {
   stage = 'preflight/' + check;
   verify();
+}
+
+async function verifyCapabilityIsolation({a,b,key,handle,grant,write,revoke,
+  rowsFor,markerCount,totalRows,history,initialHistory}) {
+  const untouched=await grant();
+  const expiry=untouched.write.split('.')[1];
+  // Issue a synthetic proof exactly as the previous contract did.
+  const oldTag=createHmac('sha256',key).update('p03-v1/'+untouched.participant_id+'/'+expiry).digest('base64url');
+  const legacy=expiry+'.'+oldTag;
+  const count=await totalRows(), marks=await markerCount();
+  const deny={status:400,body:'{"accepted":false}'};
+  for (const [name,attempt] of [
+    ['erase used to write',()=>write(untouched,handle,untouched.erase)],
+    ['write used to erase',()=>revoke(a,handle,a.write)],
+    ['erasure right from B on A',()=>revoke(a,handle,b.erase)],
+    ['write right from B on A',()=>write(a,handle,b.write)],
+    ['erasure right relabeled as write',()=>write(untouched,handle,untouched.erase.replace(/^erase/,'write'))],
+    ['write right relabeled as erase',()=>revoke(a,handle,a.write.replace(/^write/,'erase'))],
+    ['previous proof on event',()=>write(untouched,handle,legacy)],
+    ['previous proof on revoke',()=>revoke(untouched,handle,legacy)]
+  ]) {
+    assert.deepEqual(await attempt(),deny,name);
+    assert.equal(await rowsFor(a.participant_id),1,name);
+    assert.equal(await rowsFor(b.participant_id),1,name);
+    assert.equal(await rowsFor(untouched.participant_id),0,name);
+    assert.equal(await totalRows(),count,name);
+    assert.equal(await markerCount(),marks,name);
+    assert.deepEqual(await history(),initialHistory,name);
+  }
 }
 
 async function main() {
@@ -46,6 +75,7 @@ async function main() {
   const source = path.resolve(sourceArg, '.github/p03-qa');
   const contents = {};
   for (const [file, hash] of Object.entries(blobs)) {
+    preflight('pin-' + file, () => assert.match(hash,/^[0-9a-f]{40}$/));
     stage = 'preflight/read-' + file;
     const bytes = fs.readFileSync(path.join(source, file));
     const blob = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
@@ -140,18 +170,23 @@ async function main() {
     const grant = async (fn=handle) => {
       const r = await send('grant','',undefined,fn);
       assert.equal(r.status,200);
-      return JSON.parse(r.body);
+      const value=JSON.parse(r.body);
+      assert.deepEqual(Object.keys(value),['participant_id','write','erase']);
+      assert.match(value.write,/^write\.\d{13}\.[A-Za-z0-9_-]{43}$/);
+      assert.match(value.erase,/^erase\.\d{13}\.[A-Za-z0-9_-]{43}$/);
+      assert.equal(value.write.split('.')[1],value.erase.split('.')[1]);
+      return value;
     };
-    const write = (g,fn=handle,proof=g.proof) => send('event',
+    const write = (g,fn=handle,proof=g.write) => send('event',
       JSON.stringify({participant_id:g.participant_id,event,event_day:new Date().toISOString().slice(0,10)}),proof,fn);
-    const revoke = (g,fn=handle,proof=g.proof) => send('revoke',JSON.stringify({participant_id:g.participant_id}),proof,fn);
+    const revoke = (g,fn=handle,proof=g.erase) => send('revoke',JSON.stringify({participant_id:g.participant_id}),proof,fn);
     const receipt = response => assert.deepEqual(response,{status:200,body:'{"deleted":true}'});
     const b = await grant(), a = await grant();
     assert.equal((await write(b)).status,200);
     assert.equal((await write(a)).status,200);
-    for (const proof of [a.proof, 'invalid']) {
-      assert.equal((await revoke(b,handle,proof)).status,400);
-      assert.equal((await write(b,handle,proof)).status,400);
+    for (const [writeProof,eraseProof] of [[a.write,a.erase],['invalid','invalid']]) {
+      assert.equal((await revoke(b,handle,eraseProof)).status,400);
+      assert.equal((await write(b,handle,writeProof)).status,400);
     }
     const scoped = await ingest.connect();
     try {
@@ -164,6 +199,11 @@ async function main() {
       assert.equal((await scoped.query('SELECT count(*)::int n FROM p03_private.milestone')).rows[0].n,0);
     } finally { scoped.release(); }
     assert.equal(await rowsFor(b.participant_id),1);
+    pass(stage);
+
+    stage = 'write and erase capability isolation';
+    await verifyCapabilityIsolation({a,b,key,handle,grant,write,revoke,rowsFor,markerCount,history,initialHistory,
+      totalRows:()=>one('SELECT count(*)::int v FROM p03_private.milestone')});
     pass(stage);
 
     for (const first of ['event','revoke']) {
@@ -220,7 +260,7 @@ async function main() {
     const replay = await grant();
     const day = offset => new Date(Date.now()+offset*DAY).toISOString().slice(0,10);
     const originalDay = day(-1), changedDay = day(0);
-    const replayWrite = event_day => send('event', JSON.stringify({participant_id:replay.participant_id,event,event_day}),replay.proof);
+    const replayWrite = event_day => send('event', JSON.stringify({participant_id:replay.participant_id,event,event_day}),replay.write);
     const storedDay = () => one("SELECT to_char(event_day,'YYYY-MM-DD') v FROM p03_private.milestone WHERE participant_id=$1 AND event=$2",[replay.participant_id,event]);
     assert.equal((await replayWrite(originalDay)).status,200);
     assert.equal((await replayWrite(originalDay)).status,200);
@@ -233,8 +273,18 @@ async function main() {
 
     stage = 'grant expiry';
     const expired = await grant(receiver(pg,key,()=>Date.now()-30*DAY-60000));
+    // Model an event stored before this participant's write right expired.
+    await q("INSERT INTO p03_private.milestone VALUES ($1,'plan_selected',(now() AT TIME ZONE 'UTC')::date-1)",[expired.participant_id]);
+    const beforeExpiredErase=await markerCount();
     assert.equal((await write(expired)).status,400);
+    assert.equal(await rowsFor(expired.participant_id),1);
+    assert.equal(await markerCount(),beforeExpiredErase);
+    assert.equal((await revoke(expired,handle,expired.write)).status,400);
+    assert.equal(await rowsFor(expired.participant_id),1);
     receipt(await revoke(expired));
+    receipt(await revoke(expired));
+    assert.equal(await rowsFor(expired.participant_id),0);
+    assert.equal(await markerCount(),beforeExpiredErase);
     const now = Number(await one("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint v"));
     const fresh = await grant(receiver(pg,key,()=>now-30*DAY+60000));
     assert.equal((await write(fresh)).status,200);

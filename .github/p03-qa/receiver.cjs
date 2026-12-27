@@ -15,24 +15,26 @@ function validDay(day, now) {
   return age >= -1 && age <= 3;
 }
 
-// The receiver alone mints random participants. The capability is returned
-// once, never indexed in logs or in the event table. Its MAC covers ID and
-// expiry. Even after expiry, the holder may still request erasure.
+// The receiver mints independent capabilities scoped to their operation,
+// participant and expiry. Erase remains usable after write expiry.
 function receiver(store, key, clock = Date.now) {
   if (!Buffer.isBuffer(key) || key.length < 32) throw Error('Missing signing material');
   const mac = data => createHmac('sha256',key).update('p03-v1/' + data).digest();
+  const capability = (scope,id,expiry) =>
+    scope+'.'+expiry+'.'+mac('capability/v2/'+scope+'/'+id+'/'+expiry).toString('base64url');
   return async function handle({operation, proof, body}) {
     try {
       if (operation === 'grant') {
         if (body !== '' || proof !== undefined) return denied();
         const participant_id = randomUUID();
         const expiry = clock() + 30 * DAY;
-        const tag = mac(participant_id + '/' + expiry).toString('base64url');
-        return reply(200,{participant_id,proof:expiry+'.'+tag});
+        return reply(200,{participant_id,
+          write:capability('write',participant_id,expiry),
+          erase:capability('erase',participant_id,expiry)});
       }
       if (!['event','revoke'].includes(operation) || typeof body !== 'string' ||
           Buffer.byteLength(body) > 256 || typeof proof !== 'string' ||
-          !/^\d{13}\.[\w-]{43}$/.test(proof)) return denied();
+          !/^(?:write|erase)\.\d{13}\.[A-Za-z0-9_-]{43}$/.test(proof)) return denied();
       let data;
       try { data = JSON.parse(body); } catch { return denied(); }
       if (!data || Array.isArray(data) || typeof data !== 'object') return denied();
@@ -43,9 +45,10 @@ function receiver(store, key, clock = Date.now) {
       const remove = operation === 'revoke';
       const expected = remove ? {participant_id:id} : {participant_id:id,event,event_day:day};
       if (JSON.stringify(expected) !== body) return denied();
-      const [expiry,tag] = proof.split('.');
-      const signature = mac(id+'/'+expiry).toString('base64url');
-      if (!timingSafeEqual(Buffer.from(signature), Buffer.from(tag))) return denied();
+      const [scope,expiry] = proof.split('.');
+      const requiredScope = remove ? 'erase' : 'write';
+      if (scope !== requiredScope ||
+          !timingSafeEqual(Buffer.from(capability(requiredScope,id,expiry)), Buffer.from(proof))) return denied();
       if (!remove && !names.includes(event)) return denied();
       const marker = mac('revoked/'+id).toString('hex');
       // Both paths share the same transaction lock. The transaction promise
