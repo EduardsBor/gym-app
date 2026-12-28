@@ -8,14 +8,14 @@ const DAY = 86400000;
 const dbName = 'p03_qa_4b5d8246';
 const port = 55437;
 const blobs = {
-  'schema-draft.sql': 'a1bcad4de1a9b17d8c5eac44f46c32f762c3b345',
-  'expiry-draft.sql': 'cbcc0fa2a6f766c7929fbaa917d85af24d1d9d22',
-  'rollback-draft.sql': 'c5e73c3bcd097527e1a89680280d6f6f6f43e56e',
-  'receiver.cjs': '71ada854b1b7f58934274e776bf2756d3f5e37f8',
-  'request.cjs': '9a24aee23e8e7be8865339d2321a8ea6336e1c5e'
+  'schema-draft.sql': '834b8d02a64cee392b5f243c1df89ab6179de753',
+  'expiry-draft.sql': '063b0aeda7dd7fb2ea94a6e9dd05cc777949e011',
+  'rollback-draft.sql': '2f9fe10ce065452f2403d16f87fd019543c27e18',
+  'receiver.cjs': '5dc2b448892063170b92071fca9f6b5bade4e2f1',
+  'request.cjs': '3ef9e6ed127c8e3ad5be8685ceda7acc58c87dbc'
 };
 const names = ['anon','authenticated','service_role','p03_ingest','p03_purge','p03_qa_unprivileged'];
-const tables = ['milestone','revoked'];
+const tables = ['milestone','revoked','counted'];
 const event = 'first_workout_saved';
 const pause = () => {
   let release;
@@ -138,19 +138,21 @@ async function main() {
     stage = 'effective rights';
     assert.equal(await one('SELECT count(*)::int v FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.roleid,m.member) WHERE r.rolname=ANY($1)',[names]),0);
     assert.equal(await one('SELECT count(*)::int v FROM pg_roles WHERE rolname=ANY($1) AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)',[names]),0);
-    assert.equal(await one("SELECT count(*)::int v FROM pg_class WHERE relnamespace='p03_private'::regnamespace AND relkind='r' AND relrowsecurity AND relforcerowsecurity AND pg_get_userbyid(relowner) NOT IN ('p03_ingest','p03_purge')"),2);
+    assert.equal(await one("SELECT count(*)::int v FROM pg_class WHERE relnamespace='p03_private'::regnamespace AND relkind='r' AND relrowsecurity AND relforcerowsecurity AND pg_get_userbyid(relowner) NOT IN ('p03_ingest','p03_purge')"),3);
     for (const role of names) {
       assert.equal(await one("SELECT has_schema_privilege($1,'p03_private','USAGE') v",[role]),['p03_ingest','p03_purge'].includes(role));
       assert.equal(await one("SELECT has_schema_privilege($1,'p03_private','CREATE') v",[role]),false);
       for (const table of tables) {
         const rel = 'p03_private.' + table;
-        const expected = role==='p03_ingest' ? table==='milestone'?['SELECT','INSERT','DELETE']:['SELECT','INSERT'] :
+        const expected = role==='p03_ingest' ? table==='milestone'?['SELECT','INSERT','DELETE']:table==='counted'?['DELETE']:['SELECT','INSERT'] :
           role==='p03_purge'?['DELETE']:[];
         for (const op of ['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'])
           assert.equal(await one('SELECT has_table_privilege($1::text,$2::text,$3::text) v',[role,rel,op]),expected.includes(op));
         const att = (await q('SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped',[rel])).rows;
         for (const {attname} of att) for (const op of ['SELECT','INSERT','UPDATE','REFERENCES']) {
-          const enabled = expected.includes(op) || (role==='p03_purge' && op==='SELECT' && ['event_day','expires_ms'].includes(attname));
+          const scopedColumn=role==='p03_ingest' && table==='counted' &&
+            (op==='INSERT' || (op==='SELECT' && attname==='marker'));
+          const enabled = scopedColumn || expected.includes(op) || (role==='p03_purge' && op==='SELECT' && ['event_day','expires_ms'].includes(attname));
           assert.equal(await one('SELECT has_column_privilege($1::text,$2::text,$3::text,$4::text) v',[role,rel,attname,op]),enabled);
         }
       }
@@ -162,18 +164,36 @@ async function main() {
     }
     pass(stage);
 
+    stage = 'counted columns and deferred deadline trigger';
+    assert.deepEqual((await q("SELECT attname FROM pg_attribute WHERE attrelid='p03_private.counted'::regclass AND attnum>0 AND NOT attisdropped ORDER BY attnum")).rows.map(r=>r.attname),['marker','expires_ms']);
+    assert.equal(await one("SELECT count(*)::int v FROM pg_trigger WHERE tgrelid='p03_private.counted'::regclass AND tgname='p03_write_deadline' AND tgdeferrable AND tginitdeferred AND tgenabled='O'"),1);
+    for(const role of names)
+      assert.equal(await one("SELECT has_function_privilege($1::text,'p03_private.check_write_deadline()','EXECUTE') v",[role]),false);
+    await assert.rejects(ingest.query('SELECT expires_ms FROM p03_private.counted'),{code:'42501'});
+    await assert.rejects(purge.query('SELECT marker FROM p03_private.counted'),{code:'42501'});
+    pass(stage);
+
     stage = 'receiver identity and row isolation';
     const key = randomBytes(32);
     const pg = postgres(ingest);
-    const handle = receiver(pg,key);
+    const keys=require('node:crypto').generateKeyPairSync('rsa',{modulusLength:2048});
+    const handle = receiver(pg,key,keys);
     const send = (op,body,proof,fn=handle) => localExchange(fn,{operation:op,body,proof});
-    const grant = async (fn=handle) => {
-      const r = await send('grant','',undefined,fn);
+    const approve = async (fn=handle)=>{
+      const r=await send('consent','',undefined,fn);
+      assert.equal(r.status,200);
+      const ack=JSON.parse(r.body);
+      assert.deepEqual(Object.keys(ack),['receipt']);
+      assert.ok(/^consent\.\d{13}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{342}$/.test(ack.receipt));
+      return ack.receipt;
+    };
+    const grant = async (fn=handle,proof) => {
+      const r = await send('grant','',proof??await approve(fn),fn);
       assert.equal(r.status,200);
       const value=JSON.parse(r.body);
       assert.deepEqual(Object.keys(value),['participant_id','write','erase']);
-      assert.match(value.write,/^write\.\d{13}\.[A-Za-z0-9_-]{43}$/);
-      assert.match(value.erase,/^erase\.\d{13}\.[A-Za-z0-9_-]{43}$/);
+      assert.ok(typeof value.write==='string' && /^write\.\d{13}\.[A-Za-z0-9_-]{43}$/.test(value.write));
+      assert.ok(typeof value.erase==='string' && /^erase\.\d{13}\.[A-Za-z0-9_-]{43}$/.test(value.erase));
       assert.equal(value.write.split('.')[1],value.erase.split('.')[1]);
       return value;
     };
@@ -181,6 +201,32 @@ async function main() {
       JSON.stringify({participant_id:g.participant_id,event,event_day:new Date().toISOString().slice(0,10)}),proof,fn);
     const revoke = (g,fn=handle,proof=g.erase) => send('revoke',JSON.stringify({participant_id:g.participant_id}),proof,fn);
     const receipt = response => assert.deepEqual(response,{status:200,body:'{"deleted":true}'});
+    const cancelledBy = stamp=>'cancel.'+stamp.split('.').slice(1,4).join('.');
+    const cancel = (stamp,fn=handle)=>send('revoke','',cancelledBy(stamp),fn);
+    const expiredReply={status:400,body:'{"accepted":false,"expired":true}'};
+    const deniedReply={status:400,body:'{"accepted":false}'};
+    const dbNow=async()=>Number(await one("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint v"));
+    const endOf=g=>Number(g.write.split('.')[1]);
+    // Synthetic near-cutoff proofs only. Every write and erase uses actual PG time.
+    // Only the already-expired fixture needs historical grant redemption.
+    // Time on actual events, erases and all other redemptions comes from PG.
+    const endingAt=async deadline=>{
+      const now=()=>deadline-29*DAY;
+      const historical=receiver({now,transaction:(id,marker,fn,opts)=>
+        pg.transaction(id,marker,tx=>fn({...tx,now}),opts)},key,keys);
+      const stamp=await approve(historical);
+      return grant(deadline<=await dbNow()?historical:handle,stamp);
+    };
+    const hash=text=>createHmac('sha256',key).update('p03-v1/'+text).digest('hex');
+    const tag=(g,name=event)=>hash('counted/v1/'+g.participant_id+'/'+endOf(g)+'/'+name);
+    const veto=g=>hash('revoked/'+g.participant_id);
+    const counted=async(g,name=event)=>Number(await one('SELECT coalesce(max(expires_ms),0) v FROM p03_private.counted WHERE marker=$1',[tag(g,name)]));
+    const barred=async g=>Number(await one('SELECT coalesce(max(expires_ms),0) v FROM p03_private.revoked WHERE marker=$1',[veto(g)]));
+    const sweep=contents['expiry-draft.sql'].split('$job$')[1];
+    assert.match(sweep,/pg_advisory_xact_lock\(503, 29\)/);
+    const submit=(g,name,date,fn=handle)=>send('event',JSON.stringify({participant_id:g.participant_id,event:name,event_day:date}),g.write,fn);
+    const utcDay=async()=>one("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text v");
+
     const b = await grant(), a = await grant();
     assert.equal((await write(b)).status,200);
     assert.equal((await write(a)).status,200);
@@ -195,6 +241,12 @@ async function main() {
       await scoped.query("SELECT set_config('p03.participant',$1,true)",[a.participant_id]);
       assert.equal((await scoped.query('SELECT count(*)::int n FROM p03_private.milestone WHERE participant_id=$1',[b.participant_id])).rows[0].n,0);
       assert.equal((await scoped.query('DELETE FROM p03_private.milestone WHERE participant_id=$1',[b.participant_id])).rowCount,0);
+      assert.equal((await scoped.query('SELECT marker FROM p03_private.counted')).rowCount,0);
+      await scoped.query("SELECT set_config('p03.counted',$1,true)",[tag(a)]);
+      assert.equal((await scoped.query('SELECT marker FROM p03_private.counted')).rowCount,1);
+      assert.equal((await scoped.query('SELECT marker FROM p03_private.counted WHERE marker=$1',[tag(b)])).rowCount,0);
+      assert.equal((await scoped.query('DELETE FROM p03_private.counted WHERE marker=$1',[tag(a)])).rowCount,0);
+      assert.equal((await scoped.query('DELETE FROM p03_private.counted WHERE marker=$1',[tag(b)])).rowCount,0);
       await scoped.query('COMMIT');
       assert.equal((await scoped.query('SELECT count(*)::int n FROM p03_private.milestone')).rows[0].n,0);
     } finally { scoped.release(); }
@@ -202,13 +254,122 @@ async function main() {
     pass(stage);
 
     stage = 'write and erase capability isolation';
+    const countsBefore=await one('SELECT count(*)::int v FROM p03_private.counted');
     await verifyCapabilityIsolation({a,b,key,handle,grant,write,revoke,rowsFor,markerCount,history,initialHistory,
       totalRows:()=>one('SELECT count(*)::int v FROM p03_private.milestone')});
+    assert.equal(await one('SELECT count(*)::int v FROM p03_private.counted'),countsBefore);
     pass(stage);
 
-    for (const first of ['event','revoke']) {
-      stage = 'real contention ' + first + ' first';
-      const g = await grant(), reachedCommit = pause(), finishCommit = pause(), startedSecond = pause();
+    stage = 'ingest role cannot extend either deadline beyond 29 days';
+    for (const [table,setting] of [['counted','p03.counted'],['revoked','p03.marker']]) {
+      const conn=await ingest.connect();
+      const marker=randomBytes(32).toString('hex');
+      const excessive=String(await dbNow()+30*DAY);
+      try {
+        await conn.query('BEGIN');
+        await conn.query("SELECT set_config($1,$2,true),set_config('p03.deadline',$3,true)",[setting,marker,excessive]);
+        await assert.rejects(conn.query('INSERT INTO p03_private.'+table+'(marker,expires_ms) VALUES ($1,$2)',[marker,excessive]),{code:'42501'});
+      } finally {
+        try {await conn.query('ROLLBACK')} finally {conn.release(true)}
+      }
+      assert.equal(await one('SELECT count(*)::int v FROM p03_private.'+table+' WHERE marker=$1',[marker]),0);
+    }
+    pass(stage);
+
+    stage = 'stateless consent and nonrenewable redemption';
+    const inventory=async()=>Promise.all(['milestone','counted','revoked'].map(table=>
+      one('SELECT count(*)::int v FROM p03_private.'+table)));
+    const prior=await inventory();
+    const beforeConsent=await dbNow();
+    const stamp=await approve();
+    const afterConsent=await dbNow();
+    const cut=Number(stamp.split('.')[1]);
+    assert(cut>=beforeConsent+29*DAY && cut<=afterConsent+29*DAY);
+    assert.deepEqual(await inventory(),prior);
+    for(const invalid of [undefined,stamp.slice(1),stamp.replace(String(cut),String(cut+1)),a.write,a.erase])
+      assert.equal((await send('grant','',invalid)).status,400);
+    assert.equal((await send('consent','{}')).status,400);
+    assert.equal((await send('consent','',stamp)).status,400);
+    const expiredStamp=await approve(receiver({now:()=>beforeConsent-29*DAY},key,keys));
+    assert.deepEqual(await send('grant','',expiredStamp),expiredReply);
+    receipt(await cancel(expiredStamp));
+    assert.deepEqual(await inventory(),prior);
+    const lateStamp=await approve(receiver({now:()=>beforeConsent-DAY},key,keys));
+    const later=await grant(handle,lateStamp);
+    assert.equal(endOf(later),beforeConsent+28*DAY);
+    const stamped=await grant(handle,stamp);
+    assert.equal(endOf(stamped),cut);
+    const repeated=await grant(receiver(postgres(ingest),key,keys),stamp);
+    assert.ok(JSON.stringify(stamped)===JSON.stringify(repeated));
+    assert.deepEqual(await inventory(),prior);
+    assert.equal((await write(stamped,handle,stamp)).status,400);
+    assert.equal((await revoke(stamped,handle,stamp)).status,400);
+    assert.equal((await write(stamped)).status,200);
+    assert.equal(await counted(stamped),cut);
+    receipt(await revoke(stamped));
+    assert.equal(await barred(stamped),cut);
+    assert.equal((await send('grant','',stamp)).status,400);
+    assert.equal((await write(stamped)).status,400);
+    assert.equal(await counted(stamped),0);
+    assert.equal(await rowsFor(stamped.participant_id),0);
+    pass(stage);
+
+    stage = 'cancel before grant and after lost grant ACK, no scope confusion';
+    const unused=await approve(), orphan=await approve();
+    const beforeCancel=await inventory();
+    const cancelOnly=cancelledBy(unused);
+    const swapped=cancelOnly.split('.').slice(0,3).join('.')+'.'+cancelledBy(orphan).split('.')[3];
+    for(const bad of [unused,swapped,cancelOnly.slice(1),a.erase,a.write])
+      assert.deepEqual(await send('revoke','',bad),deniedReply);
+    assert.deepEqual(await send('grant','',cancelOnly),deniedReply);
+    assert.deepEqual(await revoke(b,handle,cancelOnly),deniedReply);
+    assert.deepEqual(await write(b,handle,cancelOnly),deniedReply);
+    assert.deepEqual(await inventory(),beforeCancel);
+    receipt(await cancel(unused));
+    receipt(await cancel(unused));
+    assert.deepEqual(await send('grant','',unused),deniedReply);
+    assert.deepEqual(await inventory(),[beforeCancel[0],beforeCancel[1],beforeCancel[2]+1]);
+    const orphaned=await grant(handle,orphan);
+    assert.equal((await write(orphaned)).status,200);
+    assert.equal(await counted(orphaned),endOf(orphaned));
+    receipt(await cancel(orphan));
+    assert.equal(await barred(orphaned),endOf(orphaned));
+    assert.deepEqual(await write(orphaned),deniedReply);
+    assert.deepEqual(await send('grant','',orphan),deniedReply);
+    assert.equal(await rowsFor(orphaned.participant_id),0);
+    assert.equal(await counted(orphaned),0);
+    assert.deepEqual(await inventory(),[beforeCancel[0],beforeCancel[1],beforeCancel[2]+2]);
+    assert.equal(await rowsFor(b.participant_id),1);
+    assert.deepEqual(await history(),initialHistory);
+    pass(stage);
+
+    stage = 'DB issuance, immediate admission and issuer skew';
+    for (const skew of [-60000,60000]) {
+      const wall=Date.now;
+      const low=await dbNow();
+      let issued;
+      try {
+        Date.now=()=>wall()+skew;
+        issued=await grant();
+        assert.equal((await write(issued)).status,200);
+      } finally {Date.now=wall}
+      const high=await dbNow();
+      assert(high-low<60000);
+      assert(endOf(issued)>=low+29*DAY && endOf(issued)<=high+29*DAY);
+      assert.equal(await counted(issued),endOf(issued));
+      receipt(await revoke(issued));
+      assert.equal(await counted(issued),0);
+      assert.equal(await barred(issued),endOf(issued));
+      receipt(await revoke(issued));
+      assert.equal(await barred(issued),endOf(issued));
+    }
+    pass(stage);
+
+    for (const [first,second] of [['event','revoke'],['revoke','event'],
+        ['grant','cancel'],['cancel','grant'],['event','cancel'],['cancel','event']]) {
+      stage = 'real contention ' + first + ' first'+([first,second].includes('cancel')?' vs '+second:'');
+      const raceStamp=await approve();
+      const g = await grant(handle,raceStamp), reachedCommit = pause(), finishCommit = pause(), startedSecond = pause();
       let leaderPid, waiterPid;
       // Delay only the first COMMIT call. Both operations run unchanged receiver SQL.
       function wrapped(gate) {
@@ -221,9 +382,11 @@ async function main() {
             if (gate && sql==='COMMIT') { reachedCommit.release(); await finishCommit.ready; }
             return c.query(sql,args);
           }};
-        }}),key);
+        }}),key,keys);
       }
-      const begin = first==='event' ? write : revoke, follow = first==='event' ? revoke : write;
+      const operations={event:write,revoke,grant:(_,fn)=>send('grant','',raceStamp,fn),
+        cancel:(_,fn)=>cancel(raceStamp,fn)};
+      const begin=operations[first],follow=operations[second];
       const before = await markerCount();
       let acknowledged = false;
       const p1 = begin(g,wrapped(true)).then(response => { acknowledged = true; return response; });
@@ -244,10 +407,13 @@ async function main() {
         assert.equal(await rowsFor(g.participant_id),0);
       } finally { finishCommit.release(); await Promise.allSettled([p1,p2]); }
       const [firstResult, secondResult] = await Promise.all([p1,p2]);
-      if (first==='event') { assert.equal(firstResult.status,200); receipt(secondResult); }
-      else { receipt(firstResult); assert.equal(secondResult.status,400); }
+      if (first==='event'||first==='grant') { assert.equal(firstResult.status,200); receipt(secondResult); }
+      else { receipt(firstResult); assert.deepEqual(secondResult,deniedReply); }
+      assert.deepEqual(await send('grant','',raceStamp),deniedReply);
       assert.equal(await rowsFor(g.participant_id),0);
       assert.equal(await markerCount(),before+1);
+      assert.equal(await counted(g),0);
+      assert.equal(await barred(g),endOf(g));
       assert.equal((await write(g)).status,400);
       receipt(await revoke(g));
       assert.equal(await markerCount(),before+1);
@@ -267,16 +433,51 @@ async function main() {
     assert.equal((await replayWrite(changedDay)).status,400);
     assert.equal(await rowsFor(replay.participant_id),1);
     assert.equal(await storedDay(),originalDay);
-    receipt(await revoke(replay));
+    pass(stage);
+
+    stage = 'physical event purge, duplicate receipt, independent late milestone';
+    assert.equal(await counted(replay),endOf(replay));
+    // Backdate only this synthetic row. Run the exact purge command as p03_purge.
+    await q("UPDATE p03_private.milestone SET event_day=(now() AT TIME ZONE 'UTC')::date-28 WHERE participant_id=$1",[replay.participant_id]);
+    await purge.query(sweep);
     assert.equal(await rowsFor(replay.participant_id),0);
+    for(const date of [originalDay,changedDay]) {
+      assert.deepEqual(await replayWrite(date),{status:409,body:'{"accepted":false}'});
+      assert.equal(await rowsFor(replay.participant_id),0);
+      assert.equal(await counted(replay),endOf(replay));
+    }
+    const plan='plan_selected', returning='return_d1_d7';
+    assert.equal((await submit(replay,plan,await utcDay())).status,200);
+    assert.equal(await counted(replay,plan),endOf(replay));
+    receipt(await revoke(replay));
+    assert.equal(await counted(replay),0);
+    assert.equal(await counted(replay,plan),0);
+    assert.equal(await barred(replay),endOf(replay));
+    assert.equal(await rowsFor(replay.participant_id),0);
+    assert.equal((await write(replay)).status,400);
+    pass(stage);
+
+    stage = 'late training and D1-D7 in the 29-day window';
+    const late=await endingAt(await dbNow()+DAY);
+    assert.equal((await write(late)).status,200);
+    const today=await utcDay();
+    assert.equal((await submit(late,returning,today)).status,400);
+    for(const distance of [8,6]) {
+      await q("UPDATE p03_private.milestone SET event_day=$2::date-$3::int WHERE participant_id=$1 AND event=$4",[late.participant_id,today,distance,event]);
+      assert.equal((await submit(late,returning,today)).status,distance===6?200:400);
+    }
+    assert.equal(await counted(late,returning),endOf(late));
+    receipt(await revoke(late));
+    assert.equal(await counted(late,returning),0);
+    assert.equal(await counted(late),0);
     pass(stage);
 
     stage = 'grant expiry';
-    const expired = await grant(receiver(pg,key,()=>Date.now()-30*DAY-60000));
+    const expired = await endingAt(await dbNow()-60000);
     // Model an event stored before this participant's write right expired.
     await q("INSERT INTO p03_private.milestone VALUES ($1,'plan_selected',(now() AT TIME ZONE 'UTC')::date-1)",[expired.participant_id]);
     const beforeExpiredErase=await markerCount();
-    assert.equal((await write(expired)).status,400);
+    assert.deepEqual(await write(expired),expiredReply);
     assert.equal(await rowsFor(expired.participant_id),1);
     assert.equal(await markerCount(),beforeExpiredErase);
     assert.equal((await revoke(expired,handle,expired.write)).status,400);
@@ -286,10 +487,185 @@ async function main() {
     assert.equal(await rowsFor(expired.participant_id),0);
     assert.equal(await markerCount(),beforeExpiredErase);
     const now = Number(await one("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint v"));
-    const fresh = await grant(receiver(pg,key,()=>now-30*DAY+60000));
+    const fresh = await endingAt(now+60000);
     assert.equal((await write(fresh)).status,200);
     receipt(await revoke(fresh));
     assert.equal((await write(fresh)).status,400);
+    pass(stage);
+
+    // Only the disposable connection is instrumented. No alternate write path.
+    function commitProbe(onCommit) {
+      return receiver(postgres({async connect(){
+        const c=await ingest.connect();
+        return {release:bad=>c.release(bad),query:(sql,args)=>
+          sql==='COMMIT'?onCommit(c):c.query(sql,args)};
+      }}),key);
+    }
+    stage = 'write rollback, retry, lost ACK and erasure rollback';
+    const retry=await grant();
+    const beforeCommit=commitProbe(async()=>{throw Error('synthetic precommit failure')});
+    const lostAck=commitProbe(async c=>{
+      assert.equal((await c.query('COMMIT')).command,'COMMIT');
+      throw Error('synthetic lost receipt');
+    });
+    const retryDay=await utcDay();
+    assert.equal((await submit(retry,event,retryDay,beforeCommit)).status,503);
+    assert.equal(await rowsFor(retry.participant_id),0);
+    assert.equal(await counted(retry),0);
+    assert.equal((await submit(retry,event,retryDay,lostAck)).status,503);
+    assert.equal(await rowsFor(retry.participant_id),1);
+    assert.equal(await counted(retry),endOf(retry));
+    assert.equal((await submit(retry,event,retryDay)).status,200);
+    assert.equal(await rowsFor(retry.participant_id),1);
+    assert.equal((await revoke(retry,beforeCommit)).status,503);
+    assert.equal(await barred(retry),0);
+    assert.equal(await counted(retry),endOf(retry));
+    assert.equal(await rowsFor(retry.participant_id),1);
+    receipt(await revoke(retry));
+    assert.equal(await counted(retry),0);
+    assert.equal(await barred(retry),endOf(retry));
+    pass(stage);
+
+    stage = 'receipt cancellation rollback and lost ACK';
+    const retryStamp=await approve();
+    const retryGrant=await grant(handle,retryStamp);
+    assert.equal((await write(retryGrant)).status,200);
+    assert.equal((await cancel(retryStamp,beforeCommit)).status,503);
+    assert.equal(await barred(retryGrant),0);
+    assert.equal(await rowsFor(retryGrant.participant_id),1);
+    assert.equal(await counted(retryGrant),endOf(retryGrant));
+    assert.equal((await cancel(retryStamp,lostAck)).status,503);
+    assert.equal(await barred(retryGrant),endOf(retryGrant));
+    assert.equal(await rowsFor(retryGrant.participant_id),0);
+    assert.equal(await counted(retryGrant),0);
+    assert.deepEqual(await send('grant','',retryStamp),deniedReply);
+    receipt(await cancel(retryStamp));
+    assert.equal(await barred(retryGrant),endOf(retryGrant));
+    pass(stage);
+
+    stage = 'transaction age budget aborts both inserts and permits a retry';
+    const aged=await grant();
+    let ageCode;
+    const overBudget=commitProbe(async c=>{
+      // Each statement stays below 4s and the connection never idles for 6s.
+      for(let i=0;i<5;i++) await c.query('SELECT pg_sleep(3.05)');
+      try { return await c.query('COMMIT') }
+      catch (error) { ageCode=error.code; throw error }
+    });
+    const ageDay=await utcDay();
+    assert.equal((await submit(aged,event,ageDay,overBudget)).status,503);
+    assert.equal(ageCode,'P0315');
+    assert.equal(await counted(aged),0);
+    assert.equal(await rowsFor(aged.participant_id),0);
+    assert.equal((await submit(aged,event,ageDay)).status,200);
+    assert.equal(await counted(aged),endOf(aged));
+    receipt(await revoke(aged));
+    pass(stage);
+
+    stage = 'late COMMIT, waiting revoke and blocked physical sweep';
+    const boundary=await endingAt(await dbNow()+2200);
+    const reached=pause(), release=pause();
+    let writerPid, deferredCode;
+    const delayed=commitProbe(async c=>{
+      writerPid=c.processID;
+      reached.release();
+      await release.ready;
+      try { return await c.query('COMMIT') }
+      catch (error) { deferredCode=error.code; throw error }
+    });
+    const cleaner=await purge.connect();
+    const eraser=await ingest.connect();
+    const eraserHandle=receiver(postgres({connect:async()=>({
+      query:(sql,args)=>eraser.query(sql,args),release:()=>{}
+    })}),key);
+    const waitingFor=async(waiter,owner)=>{
+      for(let i=0;i<30;i++){
+        if(await one('SELECT $1::int=ANY(pg_blocking_pids($2::int)) v',[owner,waiter]))return true;
+        await sleep(20);
+      }
+      return false;
+    };
+    let withdrawal, cleanup;
+    const inFlight=write(boundary,delayed);
+    try {
+      await Promise.race([reached.ready,sleep(1500).then(()=>{throw Error('COMMIT checkpoint missing')})]);
+      withdrawal=revoke(boundary,eraserHandle);
+      assert(await waitingFor(eraser.processID,writerPid));
+      cleanup=cleaner.query(sweep);
+      cleanup.catch(()=>{});
+      assert(await waitingFor(cleaner.processID,writerPid));
+      assert.equal(await rowsFor(boundary.participant_id),0);
+      assert.equal(await counted(boundary),0);
+      await sleep(Math.max(0,endOf(boundary)-await dbNow()+25));
+      assert(await dbNow()>=endOf(boundary));
+      release.release();
+      assert.deepEqual(await inFlight,expiredReply);
+      assert.equal(deferredCode,'P0329');
+      receipt(await withdrawal);
+      await cleanup;
+      assert.equal(await rowsFor(boundary.participant_id),0);
+      assert.equal(await counted(boundary),0);
+      assert.equal(await barred(boundary),0);
+      assert.deepEqual(await write(boundary),expiredReply);
+    } finally {
+      release.release();
+      await Promise.allSettled([inFlight,withdrawal,cleanup]);
+      cleaner.release();
+      eraser.release(true);
+    }
+    pass(stage);
+
+    stage = 'sweep owns barrier before waiting write';
+    const leader=await purge.connect();
+    const waiter=await ingest.connect();
+    const queued=await endingAt(await dbNow()+1500);
+    const queuedHandle=receiver(postgres({connect:async()=>({
+      query:(sql,args)=>waiter.query(sql,args),release:()=>{}
+    })}),key);
+    let queuedWrite, committed=false;
+    try {
+      await leader.query('BEGIN');
+      await leader.query(sweep);
+      queuedWrite=write(queued,queuedHandle);
+      assert(await waitingFor(waiter.processID,leader.processID));
+      await sleep(Math.max(0,endOf(queued)-await dbNow()+25));
+      await leader.query('COMMIT');
+      committed=true;
+      assert.deepEqual(await queuedWrite,expiredReply);
+      assert.equal(await rowsFor(queued.participant_id),0);
+      assert.equal(await counted(queued),0);
+    } finally {
+      if (!committed) await leader.query('ROLLBACK').catch(()=>{});
+      await Promise.allSettled([queuedWrite]);
+      leader.release(true);
+      waiter.release(true);
+    }
+    pass(stage);
+
+    stage = 'expired tags are still physically present until scheduled sweep';
+    const short=await endingAt(await dbNow()+1800);
+    const shortVeto=await endingAt(endOf(short));
+    const shortStamp=await approve(receiver({now:()=>endOf(short)-29*DAY},key,keys));
+    const shortGrant=await grant(handle,shortStamp);
+    receipt(await cancel(shortStamp));
+    assert.deepEqual(await send('grant','',shortStamp),deniedReply);
+    assert.equal(await barred(shortGrant),endOf(short));
+    assert.equal((await write(short)).status,200);
+    assert.equal((await write(shortVeto)).status,200);
+    receipt(await revoke(shortVeto));
+    await purge.query(sweep);
+    assert(await dbNow()<endOf(short));
+    assert.equal(await counted(short),endOf(short));
+    assert.equal(await counted(shortVeto),0);
+    assert.equal(await barred(shortVeto),endOf(short));
+    await sleep(Math.max(0,endOf(short)-await dbNow()+25));
+    assert(await dbNow()>=endOf(short));
+    for (const grant of [short,shortVeto]) assert.deepEqual(await write(grant),expiredReply);
+    assert.deepEqual(await send('grant','',shortStamp),expiredReply);
+    assert.equal(await barred(shortGrant),endOf(short));
+    assert.equal(await counted(short),endOf(short));
+    assert.equal(await barred(shortVeto),endOf(short));
+    assert.equal(await rowsFor(short.participant_id),1);
     pass(stage);
 
     stage = 'cron retention';
@@ -330,8 +706,24 @@ async function main() {
     assert.equal(await rowsFor(b.participant_id),1);
     assert.equal(await one('SELECT count(*)::int v FROM p03_private.revoked WHERE marker=$1',[pastMarker]),0);
     assert.equal(await one('SELECT count(*)::int v FROM p03_private.revoked WHERE marker=$1',[futureMarker]),1);
-    assert.equal((await write(expired)).status,400);
+    assert.deepEqual(await write(expired),expiredReply);
     assert.equal((await write(fresh)).status,400);
+    assert.equal(await counted(short),0);
+    assert.equal(await barred(shortVeto),0);
+    assert.equal(await barred(shortGrant),0);
+    assert.deepEqual(await send('grant','',shortStamp),expiredReply);
+    receipt(await cancel(shortStamp));
+    assert.equal(await barred(shortGrant),0);
+    assert.equal(await counted(b),endOf(b));
+    assert.equal(await barred(replay),endOf(replay));
+    assert.equal(await rowsFor(short.participant_id),1);
+    for(const grant of [short,shortVeto]) {
+      assert.equal((await write(grant)).status,400);
+      receipt(await revoke(grant));
+      assert.equal(await barred(grant),0);
+      assert.equal(await rowsFor(grant.participant_id),0);
+    }
+    assert.equal(30*DAY-(29*DAY+15*60000-1),23*3600000+45*60000+1);
     assert.equal((await purge.query("DELETE FROM p03_private.milestone WHERE event_day > (now() AT TIME ZONE 'UTC')::date-28")).rowCount,0);
     assert.deepEqual(await history(),initialHistory);
     assert.equal((await purge.query("SELECT count(*)::int v FROM p03_private.milestone WHERE event_day > (now() AT TIME ZONE 'UTC')::date-28")).rows[0].v,0);
@@ -341,9 +733,19 @@ async function main() {
     stage = 'rollback retains erasure';
     await q(contents['rollback-draft.sql']);
     assert.equal(await one("SELECT has_table_privilege('p03_ingest','p03_private.milestone','INSERT') v"),false);
-    assert.equal((await write(a)).status,503);
+    for (const column of ['marker','expires_ms'])
+      assert.equal(await one("SELECT has_column_privilege('p03_ingest','p03_private.counted',$1::text,'INSERT') v",[column]),false);
+    assert.equal(await one("SELECT has_table_privilege('p03_ingest','p03_private.counted','DELETE') v"),true);
+    // A replay of an already accepted row does not require INSERT. Try a new one.
+    assert.equal((await submit(a,plan,await utcDay())).status,503);
+    assert.equal(await counted(a,plan),0);
+    assert.equal(await counted(a),endOf(a));
     assert.equal(await rowsFor(a.participant_id),1);
     receipt(await revoke(a));
+    assert.equal(await counted(a),0);
+    assert.equal(await barred(a),endOf(a));
+    assert.equal(await counted(b),endOf(b));
+    assert.equal((await write(a)).status,400);
     assert.equal(await rowsFor(a.participant_id),0);
     assert.equal(await rowsFor(b.participant_id),1);
     assert.deepEqual(await history(),initialHistory);

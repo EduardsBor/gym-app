@@ -11,9 +11,19 @@ BEGIN
   END IF;
 END $$;
 SELECT cron.schedule('p03-expiry-v1','*/15 * * * *',$job$
-  DELETE FROM p03_private.milestone
-    WHERE event_day <= (now() AT TIME ZONE 'UTC')::date-28;
-  DELETE FROM p03_private.revoked
-    WHERE expires_ms <= floor(extract(epoch FROM now())*1000);
+  -- One atomic sweep. Never retire a marker while an admitted writer or
+  -- eraser is still committing. A lock timeout fails the job visibly.
+  DO $sweep$
+  BEGIN
+    PERFORM set_config('lock_timeout','20s',true);
+    PERFORM pg_advisory_xact_lock(503, 29);
+    DELETE FROM p03_private.milestone
+      WHERE event_day <= (now() AT TIME ZONE 'UTC')::date-28;
+    DELETE FROM p03_private.counted
+      WHERE expires_ms <= floor(extract(epoch FROM now())*1000);
+    DELETE FROM p03_private.revoked
+      WHERE expires_ms <= floor(extract(epoch FROM now())*1000);
+  END;
+  $sweep$;
 $job$);
 COMMIT;

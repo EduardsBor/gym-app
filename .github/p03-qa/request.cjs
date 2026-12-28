@@ -2,7 +2,7 @@
 // A local Fetch API boundary only. No listener or live URL. The caller must
 // supply an ingress policy before this could be adapted to a real service.
 const base = 'https://p03.invalid/v1/';
-const operations = new Set(['grant','event','revoke']);
+const operations = new Set(['consent','grant','event','revoke']);
 function response(status,body='{"accepted":false}') {
   return new Response(body,{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
 }
