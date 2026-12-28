@@ -15,7 +15,7 @@ status=0
 node sql/005_workout_history_isolated.cjs --isolated --postgrest >"$log" 2>&1 || status=$?
 awk '
   /^schema gate (missing|stale) (SELECT|PATCH|UPSERT) [0-9][0-9][0-9] (PGRST204|42703|empty)$/ {print}
-  /^P0 diagnostic (stale-open|missing-schema|migration|stale-schema|stale-close|fresh-open|fresh-http|fresh-close|fresh-verify|rollback-schema|pg-harness) (AssertionError|TypeError|SyntaxError|Error|Unknown) (unknown|(isolated|postgrest):[1-9][0-9]{0,3}(,(isolated|postgrest):[1-9][0-9]{0,3}){0,2})$/ {print}
+  /^P0 diagnostic (stale-open|missing-schema|migration|stale-schema|stale-close|fresh-open|fresh-http|fresh-close|fresh-verify|rollback-schema|pg-harness) (AssertionError|TypeError|SyntaxError|Error|Unknown) (unknown|(isolated|postgrest):[1-9][0-9]?[0-9]?[0-9]?(,(isolated|postgrest):[1-9][0-9]?[0-9]?[0-9]?)?(,(isolated|postgrest):[1-9][0-9]?[0-9]?[0-9]?)?)$/ {print}
   /^[Ii]solated SDK\/PostgREST gate passed$/ {sdk=1}
   /^Isolated PG gate passed, scratch retained at \/tmp\/gc-workout-pg-/ {pg=1}
   END {printf "Completed stages: SDK/PostgREST=%s PostgreSQL=%s\n", sdk?"yes":"no",pg?"yes":"no"; exit !(sdk&&pg)}
