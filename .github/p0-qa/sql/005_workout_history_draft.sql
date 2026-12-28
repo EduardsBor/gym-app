@@ -113,7 +113,7 @@ begin
     then raise exception 'history_conflict_v1'; end if;
     select coalesce(jsonb_agg(o.w order by o.n),'[]') into carried
       from jsonb_array_elements(prior->'workouts') with ordinality as o(w,n)
-      where o.w->'id' not in (select w->'id' from jsonb_array_elements(incoming) w
+      where o.w->'id' not in (select src.item->'id' from jsonb_array_elements(incoming) as src(item)
                              union all select d from jsonb_array_elements(removed) d);
     if carried <> '[]' then
       -- Do not copy health fields past a withdrawal or reintroduce a filtered version.
