@@ -182,6 +182,21 @@ async function extraGates(){
  assert.throws(()=>sql(session+large('big2')),/history_too_large/);
  assert.equal(getReceipt(),receipt);assert.ok(read().ids.includes('big1')&&!read().ids.includes('big2'));
 }
+// Emit only fixed stage names, an enumerated error type and source line numbers.
+function reportFailure(stage,error){
+ const type=error instanceof assert.AssertionError?'AssertionError':
+   error instanceof TypeError?'TypeError':
+   error instanceof SyntaxError?'SyntaxError':
+   error instanceof Error?'Error':'Unknown';
+ const stack=typeof error?.stack==='string'?error.stack:'';
+ const frame=/^\s+at (?:[^()\r\n]+ \()?\/qa\/sql\/005_workout_history_(isolated|postgrest)\.cjs:([1-9]\d{0,3}):[1-9]\d{0,3}\)?$/gm;
+ const locations=[...stack.matchAll(frame)].slice(0,3).map(([,file,line])=>file+':'+line);
+ console.error('P0 diagnostic',stage,type,locations.length?locations.join(','):'unknown');
+}
+async function gatewayStage(stage,operation){
+ try{return await operation()}
+ catch(error){reportFailure(stage,error);throw error}
+}
 async function main(){
  run('initdb',['-D',data,'-U','postgres','--auth-local=trust','--auth-host=reject','--encoding=UTF8','--no-locale']);
  run('pg_ctl',['-D',data,'-l',root+'/pg.log','-w','-o',"-c listen_addresses='' -c unix_socket_directories="+root+" -c unix_socket_permissions=0700",'start']);
@@ -198,15 +213,18 @@ async function main(){
      const gateway=require('./005_workout_history_postgrest.cjs');
      const testId='44444444-4444-4444-8444-444444444444';
      sql("create role gc_gateway login noinherit;grant anon,authenticated to gc_gateway;insert into auth.users values ('"+testId+"'),('55555555-5555-4555-8555-555555555555');");
-     const stale=await gateway(root,env,testId,other);
+     const stale=await gatewayStage('stale-open',()=>gateway(root,env,testId,other));
      try{
-       await stale.stale(false);
-       apply('005_workout_history_draft.sql');
-       await stale.stale(true);
-     }finally{await stale.close()}
-     const fresh=await gateway(root,env,testId,other);
-     try{await fresh.check()}finally{await fresh.close()}
-     assert.equal(sql("select count(*) from public.user_state where user_id='"+testId+"';"),'0');
+       await gatewayStage('missing-schema',()=>stale.stale(false));
+       await gatewayStage('migration',()=>apply('005_workout_history_draft.sql'));
+       await gatewayStage('stale-schema',()=>stale.stale(true));
+     }finally{await gatewayStage('stale-close',()=>stale.close())}
+     const fresh=await gatewayStage('fresh-open',()=>gateway(root,env,testId,other));
+     try{await gatewayStage('fresh-http',()=>fresh.check())}
+     finally{await gatewayStage('fresh-close',()=>fresh.close())}
+     await gatewayStage('fresh-verify',()=>{
+       assert.equal(sql("select count(*) from public.user_state where user_id='"+testId+"';"),'0');
+     });
      console.log('Isolated SDK/PostgREST gate passed');
    }else apply('005_workout_history_draft.sql');
    checkTriggerOrder();
@@ -248,7 +266,7 @@ async function main(){
      const stale=await require('./005_workout_history_postgrest.cjs')(root,env,'55555555-5555-4555-8555-555555555555',other);
      try{
        apply('005_workout_history_rollback.sql');
-       await stale.stale(false);
+       await gatewayStage('rollback-schema',()=>stale.stale(false));
      }finally{await stale.close()}
    }else apply('005_workout_history_rollback.sql');
    assert.deepEqual(read(),saved);
@@ -257,4 +275,4 @@ async function main(){
    console.log('Isolated PG gate passed, scratch retained at '+root);
  }finally{run('pg_ctl',['-D',data,'-w','-m','fast','stop'])}
 }
-main().catch(e=>{console.error(e.message);process.exitCode=1});
+main().catch(error=>{reportFailure('pg-harness',error);process.exitCode=1});
