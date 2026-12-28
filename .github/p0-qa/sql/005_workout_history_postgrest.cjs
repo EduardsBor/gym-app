@@ -87,9 +87,17 @@ module.exports=async function start(root,env,uid,foreign){
      const pendingOld={user_id:uid,payload:{workouts:[{id:'legacy'}],
        pg:{bp:{st:{pain:2,success:0},next:{note:'pain2',weight:60}}}}};
      const legacy=await users().upsert(pendingOld);
-     assert.equal(legacy.error,null);assert.ok([201,204].includes(legacy.status));assert.equal(legacy.data,null);
+     // PostgREST 16.8 POST merge-duplicates updates the existing PK (zero inserts).
+     // No return=representation: 200 with an empty body. The initial insert above is 201.
+     assert.equal(legacy.error,null);
+     assert.equal(legacy.status,200);
+     assert.equal(legacy.data,null);
      const other=await users().upsert({...old,user_id:foreign});assert.equal(other.status,403);
-     const mine=await users().select('payload').single();assert.equal(mine.status,200);
+     const mine=await users().select('payload,workout_commit_v1').single();assert.equal(mine.status,200);
+     assert.match(mine.data.workout_commit_v1,/^[a-f0-9-]{36}$/);
+     assert.notEqual(mine.data.workout_commit_v1,accepted.data[0].workout_commit_v1);
+     assert.deepEqual(mine.data.payload.workouts,[...changed.workouts,...pendingOld.payload.workouts]);
+     assert.deepEqual(mine.data.payload.pg.bp,{st:{success:0},next:{note:'same',weight:60}});
      assert.equal(mine.data.payload.workouts.find(x=>x.id==='http').items[0].sets[0].r,12);
      assert.ok(!mine.data.payload._historyEdit);
      assert.equal((await client.from('health_consent_log').insert({action:'revoke',text_version:'2026-12-02'})).error,null);
