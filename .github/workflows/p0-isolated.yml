@@ -1,0 +1,48 @@
+name: P0 isolated PostgreSQL and PostgREST
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Require the authorized public repository
+        env:
+          REPOSITORY: ${{ github.repository }}
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if [[ "${REPOSITORY,,}" != eduardsbor/gym-app || "$REPOSITORY_PRIVATE" != false ]]; then
+            echo "BLOCKED: this workflow requires the authorized public repository"
+            exit 2
+          fi
+      - name: Check out the test-only overlay
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: p0-overlay
+          sparse-checkout: .github/p0-qa
+      - name: Check out the pinned public inputs
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: b9f005150e4e0b3f098623d1795b3187fa7b662b
+          persist-credentials: false
+          path: p0-public-base
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /sql/001_stage2.sql
+            /sql/004_preplay_consent_tombstone.sql
+            /vendor/supabase.js
+      - name: Stage and verify the seven inputs
+        run: |
+          bash p0-overlay/.github/p0-qa/stage-inputs.sh \
+            "$GITHUB_WORKSPACE/p0-public-base" "$RUNNER_TEMP/gymcaptain-p0-bundle"
+      - name: Stage pinned public Linux dependencies
+        run: bash "$RUNNER_TEMP/gymcaptain-p0-bundle/run-isolated.sh" prepare
+      - name: Run both gates in a networkless container
+        run: bash "$RUNNER_TEMP/gymcaptain-p0-bundle/run-isolated.sh" test
