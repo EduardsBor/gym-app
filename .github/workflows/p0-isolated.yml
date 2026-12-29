@@ -26,7 +26,8 @@ jobs:
         with:
           persist-credentials: false
           path: p0-overlay
-          sparse-checkout: .github/p0-qa
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/p0-qa/
       - name: Check out the pinned public inputs
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -38,11 +39,11 @@ jobs:
             /sql/001_stage2.sql
             /sql/004_preplay_consent_tombstone.sql
             /vendor/supabase.js
-      - name: Stage and verify the seven inputs
+      - name: Stage and verify history and catalogue inputs
         run: |
           bash p0-overlay/.github/p0-qa/stage-inputs.sh \
             "$GITHUB_WORKSPACE/p0-public-base" "$RUNNER_TEMP/gymcaptain-p0-bundle"
       - name: Stage pinned public Linux dependencies
         run: bash "$RUNNER_TEMP/gymcaptain-p0-bundle/run-isolated.sh" prepare
-      - name: Run both gates in a networkless container
+      - name: Run history then catalogue gates in a networkless container
         run: bash "$RUNNER_TEMP/gymcaptain-p0-bundle/run-isolated.sh" test

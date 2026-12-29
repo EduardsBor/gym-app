@@ -24,4 +24,27 @@ awk '
   if [[ "$status" == 0 ]]; then status=1; fi
 }
 printf 'Synthetic P0 harness exit status: %s\n' "$status"
+if (( status != 0 )); then exit "$status"; fi
+
+# A separate cluster. A failure from 005 always stops before this point.
+catalog=$(mktemp /tmp/gc-catalog-result.XXXXXXXX)
+node sql/006_catalog_isolated.cjs --isolated --postgrest >"$catalog" 2>&1 || status=$?
+awk '
+  BEGIN { split("migration missing warm mixed choices proof triggers privacy rollback", expected, " ") }
+  /^C6 diagnostic (bootstrap|migration|missing|warm|mixed|choices|proof|triggers|privacy|rollback) (assert|error) [0-9][0-9]?[0-9]?[0-9]?$/ {bad=1;print}
+  /^C6 passed (migration|missing|warm|mixed|choices|proof|triggers|privacy|rollback)$/ {
+    if ($3 != expected[++n]) bad=1
+    print
+  }
+  /^Isolated catalogue SDK\/PostgREST gate passed$/ {sdk++}
+  /^Isolated catalogue PG gate passed$/ {pg++}
+  END {
+    printf "Catalogue stages: SDK/PostgREST=%s PostgreSQL=%s groups=%d/9\n", sdk==1?"yes":"no",pg==1?"yes":"no",n
+    exit !(sdk==1 && pg==1 && n==9 && !bad)
+  }
+' "$catalog" || {
+  echo "FAIL: missing or duplicate catalogue gate" >&2
+  if [[ "$status" == 0 ]]; then status=1; fi
+}
+printf 'Synthetic catalogue harness exit status: %s\n' "$status"
 exit "$status"

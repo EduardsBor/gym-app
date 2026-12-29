@@ -22,6 +22,11 @@ done
 for file in \
   sql/005_workout_history_draft.sql sql/005_workout_history_rollback.sql \
   sql/005_workout_history_isolated.cjs sql/005_workout_history_postgrest.cjs \
+  sql/006_catalog_state_draft.sql \
+  sql/006_catalog_state_rollback.sql \
+  sql/006_catalog_gateway.cjs \
+  sql/006_catalog_isolated.cjs \
+  sql/006_catalog_cases.cjs \
   pins.txt pins.sha256 linux-assets.sha256 verify-pins.sh run-isolated.sh container-test.sh; do
   [[ -f "$overlay/$file" && ! -L "$overlay/$file" ]]
   cp -- "$overlay/$file" "$bundle/$file"
