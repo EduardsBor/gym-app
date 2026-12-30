@@ -1,0 +1,50 @@
+name: Synthetic PG17.11 rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Independently reviewed workflow commit (40 hex)
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      APPROVED_SHA: ${{ inputs.approved_sha }}
+      PUBLIC_REPO: ${{ github.event.repository.private == false }}
+    steps:
+      - name: Require authorized public repository and exact reviewed revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_REPOSITORY,,}" == eduardsbor/gym-app && "$PUBLIC_REPO" == true ]]
+          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$APPROVED_SHA" ]]
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
+      - name: Get test files
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: lab
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/pg17-lab/
+      - name: Get exact public inputs
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 414fb3089cef290db107ac33dcc82e0ce1859383
+          path: pinned
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/p0-qa/
+            /sql/001_stage2.sql
+            /sql/004_preplay_consent_tombstone.sql
+            /vendor/supabase.js
+      - name: Verify pins and upstream assets then rehearse with no container network
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '4d9417634f73e43e47765cc4d9e651020b7d6a27d68cff282670ad4accf9dd2d  lab/.github/pg17-lab/job.py' | sha256sum --strict --check -
+          python3 -I -B lab/.github/pg17-lab/job.py

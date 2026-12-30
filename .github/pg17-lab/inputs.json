@@ -1,0 +1,78 @@
+{
+  "app": "4e224d6e2d524638b00d9b6deab678b70d19eeae",
+  "ci": "414fb3089cef290db107ac33dcc82e0ce1859383",
+  "inputs": [
+    {
+      "name": "sql/001_stage2.sql",
+      "blob": "1d39ea0ba18bd6c2d359705d3165ac4f1d4ee062",
+      "sha256": "91636deea736dcfa91d4f034af4c90a497c0d25159ff79492354a3aaa7bd62d5",
+      "candidate": true
+    },
+    {
+      "name": "sql/004_preplay_consent_tombstone.sql",
+      "blob": "dd41bbc42e7932c3a7da6dcc504bfd278da2b6ee",
+      "sha256": "2d4643d8b1790d3a1a6204a5986e1d03d6bb929be4f0326fed881ef6d9e37f87",
+      "candidate": true
+    },
+    {
+      "name": "sql/005_workout_history_draft.sql",
+      "blob": "84bc9b882b7fbdd5f1ecfab38a00ebaaa4ca83af",
+      "sha256": "01426777cdb9604c16d12def96b5fcd45f7361c56ea78e332901fa5284ba163e",
+      "candidate": true
+    },
+    {
+      "name": "sql/005_workout_history_rollback.sql",
+      "blob": "15eee6f190bbfa36380dca0ba71f43f0628f2560",
+      "sha256": "f42879c99e6c5c960def2de10aac36633891e02496e05f5e456eaf46473758ca",
+      "candidate": true
+    },
+    {
+      "name": "sql/005_workout_history_isolated.cjs",
+      "blob": "bf902dbd12b43d9121e4ff0a330c401e04df4566",
+      "sha256": "007ea3254e5fe1ae5b6111defe4e425adde791f47f27435b8fc6d5a30e91466d",
+      "candidate": false
+    },
+    {
+      "name": "sql/005_workout_history_postgrest.cjs",
+      "blob": "918885c74a927693296e7244c672779e011e01d1",
+      "sha256": "ee46475f4fa212fbf8c70e81a79d8ebf13cca993749132ae1652eb1cc003f871",
+      "candidate": false
+    },
+    {
+      "name": "vendor/supabase.js",
+      "blob": "5eb00cee9c47a576dc2771f4714ed36b6060429e",
+      "sha256": "0aec26d79a55efde8a617912fc8b9b9b5c9f9cfdc7b25dbb9a046afaec02405e",
+      "candidate": true
+    },
+    {
+      "name": "sql/006_catalog_state_draft.sql",
+      "blob": "35cc6d1220cfd9bb37f034305fe1ec3d069745cf",
+      "sha256": "96d222f0021a498c3bf89d2f565989fc10745b282b7ab263b8d2d024c9217d22",
+      "candidate": true
+    },
+    {
+      "name": "sql/006_catalog_state_rollback.sql",
+      "blob": "5a6dce94a4294ec212dfea283b105f38d03bb6b4",
+      "sha256": "6a34c0f58bd667c549fe1d982a005d59a590c87aa1385b011c19c0625728ba71",
+      "candidate": true
+    },
+    {
+      "name": "sql/006_catalog_gateway.cjs",
+      "blob": "4d4f6643e587f58222762680132e57f9cf8eaa35",
+      "sha256": "75704b6bbbbed6e1bcc80e6757cf1b1f8994646385db3de7f3c6aaf2bc343e5e",
+      "candidate": false
+    },
+    {
+      "name": "sql/006_catalog_isolated.cjs",
+      "blob": "352fefefca7ae5a5afbbc1580470221084c2c03a",
+      "sha256": "735bd748cdecf81f855e3f64e2ba13fd694f528a00cb7e4af3527adb9d6e2e8d",
+      "candidate": false
+    },
+    {
+      "name": "sql/006_catalog_cases.cjs",
+      "blob": "c30579c9a7f38b8696001db0d4ff86efc6644599",
+      "sha256": "22f0f1eac0390653687a19646517f32dabbfc87d4315f1c68babbfcd4e1d95b9",
+      "candidate": false
+    }
+  ]
+}
